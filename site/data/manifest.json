@@ -1,7 +1,7 @@
 {
   "api": "https://jimbocho-search.likerland.workers.dev",
-  "generatedAt": "2026-11-24T01:44:24.726Z",
-  "totalBooks": 448401,
+  "generatedAt": "2026-11-29T23:33:47.392Z",
+  "totalBooks": 448447,
   "datasets": [
     {
       "id": "3ook",
@@ -16,7 +16,7 @@
       "region": "香港",
       "year": null,
       "adapter": "3ook",
-      "count": 2308,
+      "count": 2354,
       "files": {
         "index": [
           "3ook.index.0.json"
@@ -33,22 +33,22 @@
           "file": "cache/3ook-feed.json",
           "quarter": "",
           "language": "",
-          "count": 2308
+          "count": 2354
         }
       ],
       "stats": {
-        "withIsbn": 1449,
+        "withIsbn": 1457,
         "classifications": 0,
-        "publishers": 188,
+        "publishers": 190,
         "languages": {
-          "zh": 2032,
+          "zh": 2078,
           "en": 79,
           "ja": 2,
           "und": 1
         },
         "yearRange": [
-          1982,
-          2026
+          1980,
+          2027
         ],
         "topPublishers": [
           {
@@ -64,17 +64,17 @@
             "count": 96
           },
           {
-            "name": "義守書店",
-            "count": 76
+            "name": "破報",
+            "count": 80
           },
           {
-            "name": "筆求人工作室",
-            "count": 64
+            "name": "義守書店",
+            "count": 76
           }
         ],
         "topClassifications": []
       },
-      "importedAt": "2026-11-24T01:44:24.724Z"
+      "importedAt": "2026-11-29T23:33:47.391Z"
     },
     {
       "id": "ncl-nbinet",
@@ -3296,18 +3296,18 @@
   "coversFound": 67558,
   "db": {
     "file": "books.db",
-    "bytes": 491212800,
-    "md5": "f9cb121924b6fd303ac0a66b32bd6591",
+    "bytes": 491384832,
+    "md5": "cfe22d6a7f99edfe920af8c4cece15a0",
     "pageSize": 4096,
     "chunkBytes": 32768,
     "maxReadBytes": 262144,
-    "pages": 119925,
+    "pages": 119967,
     "probe": {
       "rowid": 1,
       "id": "3ook:0x72975656955cc29df8ccfd0d0fe82e643d79663f"
     },
-    "builtAt": "2026-11-24T01:45:31.254Z",
-    "url": "https://db.jimbocho.app/books-f9cb1219.db"
+    "builtAt": "2026-11-29T23:34:35.636Z",
+    "url": "https://db.jimbocho.app/books-cfe22d6a.db"
   },
   "firstPage": {
     "file": "firstpage.json",
@@ -4102,12 +4102,12 @@
   "facetLists": {
     "dir": "facet/",
     "counts": {
-      "publisher": 38199,
+      "publisher": 38200,
       "classification": 1149
     }
   },
   "duplicates": {
-    "books": 8190,
-    "records": 16742
+    "books": 8498,
+    "records": 17360
   }
 }
