@@ -1,6 +1,6 @@
 {
   "api": "https://jimbocho-search.likerland.workers.dev",
-  "generatedAt": "2026-12-05T23:56:11.730Z",
+  "generatedAt": "2026-12-06T23:46:57.628Z",
   "totalBooks": 448494,
   "datasets": [
     {
@@ -74,7 +74,7 @@
         ],
         "topClassifications": []
       },
-      "importedAt": "2026-12-05T23:56:11.730Z"
+      "importedAt": "2026-12-06T23:46:57.625Z"
     },
     {
       "id": "ncl-nbinet",
@@ -3296,18 +3296,18 @@
   "coversFound": 74599,
   "db": {
     "file": "books.db",
-    "bytes": 498724864,
-    "md5": "e8ecda6955670322c5fb930f76cec8cf",
+    "bytes": 498761728,
+    "md5": "c18eed535cbb254e0d7851180cf055da",
     "pageSize": 4096,
     "chunkBytes": 32768,
     "maxReadBytes": 262144,
-    "pages": 121759,
+    "pages": 121768,
     "probe": {
       "rowid": 1,
       "id": "3ook:0x72975656955cc29df8ccfd0d0fe82e643d79663f"
     },
-    "builtAt": "2026-12-06T00:02:52.175Z",
-    "url": "https://db.jimbocho.app/books-e8ecda69.db"
+    "builtAt": "2026-12-06T23:47:47.860Z",
+    "url": "https://db.jimbocho.app/books-c18eed53.db"
   },
   "firstPage": {
     "file": "firstpage.json",
