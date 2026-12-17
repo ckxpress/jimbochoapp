@@ -16,6 +16,7 @@
     "3ook": "node tools/fetch-3ook.js",
     "test:worker": "node workers/search/meter.test.mjs",
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js",
+    "test:covers": "node tools/resolve-covers.test.js",
     "scan:accuracy": "node tools/scan-accuracy.js",
     "status": "node tools/status.js",
     "pages": "node tools/build-pages.js"
