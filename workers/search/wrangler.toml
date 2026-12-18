@@ -27,3 +27,16 @@ preview_urls = false
 binding = "DB"
 database_name = "jimbocho-search"
 database_id = "fdc5039d-aa28-4b84-804b-82d117a171f9"
+
+# Stage 1: second D1 database holding `docs` (~124 MB deflated blobs, keyed by
+# id) so book pages answer in one API round trip without loading sql-wasm.wasm
+# or hitting R2's 512 MB range-cache ceiling, while keeping both D1 databases
+# well inside the 500 MB free-tier cap. Create with:
+#   npx wrangler d1 create jimbocho-docs --location apac
+# Then populate via `node tools/build-d1-docs.js && sh tools/d1/import-docs.sh jimbocho-docs`
+# and uncomment below (or bind in the Cloudflare dashboard under Settings → Bindings).
+#
+# [[d1_databases]]
+# binding = "DOCS_DB"
+# database_name = "jimbocho-docs"
+# database_id = "<replace-with-database-id>"

@@ -283,6 +283,63 @@ jobs:
             echo "> Applied."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Sync book docs to D1
+        if: env.PUBLISH == 'true' && vars.D1_DOCS_DB != ''
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DOCS_DB: ${{ vars.D1_DOCS_DB }}
+        run: |
+          set -o pipefail
+
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "No CLOUDFLARE_API_TOKEN — skipping docs sync." >&2
+            exit 0
+          fi
+
+          PLAN_ARGS=""
+          if [ "$SYNC_D1" != "true" ]; then PLAN_ARGS="--dry"; fi
+
+          if ! node tools/d1/sync-docs.js "$D1_DOCS_DB" $PLAN_ARGS 2>&1 | tee /tmp/d1-docs-plan.txt; then
+            {
+              echo "### Book docs"
+              echo
+              echo "> **Docs planning failed.**"
+              echo
+              echo '```'
+              tail -30 /tmp/d1-docs-plan.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          {
+            echo "### Book docs"
+            echo
+            echo '```'
+            sed -n '/^Docs plan/,$p' /tmp/d1-docs-plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$SYNC_D1" != "true" ]; then
+            echo "> Not applied. Re-run with **Also apply the search-index delta to D1** ticked." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if ! sh tools/d1/sync-docs.sh "$D1_DOCS_DB" 2>&1 | tee /tmp/d1-docs-apply.txt; then
+            {
+              echo
+              echo "> **Docs sync failed.**"
+              echo
+              echo '```'
+              tail -30 /tmp/d1-docs-apply.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "> Applied." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Commit the rebuilt catalogue
         id: commit
         run: |
