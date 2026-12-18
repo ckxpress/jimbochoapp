@@ -228,7 +228,11 @@ check(
     { DB: searchDb, DOCS_DB: docsDb },
     ctx
   );
-  check('/api/book returns 404 for unknown id and does not cache it', missing.status === 404 && !cacheStore.has(missing.url));
+  const missingBody = await missing.json();
+  check(
+    '/api/book returns 404 with BOOK_NOT_FOUND code and does not cache it',
+    missing.status === 404 && missingBody.code === 'BOOK_NOT_FOUND' && !cacheStore.has(missing.url)
+  );
 
   const bad = await worker.fetch(
     new Request('https://api.jimbocho.app/api/book'),

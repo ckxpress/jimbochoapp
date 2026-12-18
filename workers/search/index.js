@@ -263,7 +263,7 @@ async function handleBook(url, metered, metaHeaders) {
   if (!id) return json({ error: 'missing id', v: VERSION }, 400);
 
   const result = await bookById(metered, id);
-  if (!result) return json({ error: 'not found', v: VERSION }, 404);
+  if (!result) return json({ error: 'not found', code: 'BOOK_NOT_FOUND', v: VERSION }, 404);
 
   return json(
     { row: result.row, doc: result.doc, hasDoc: result.hasDoc, v: VERSION },

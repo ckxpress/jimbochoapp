@@ -153,7 +153,7 @@ function handle(req, res, url) {
         const id = (url.searchParams.get('id') || '').trim();
         if (!id) return sendJson(res, 400, { error: 'missing id' });
         const result = await W.bookById(env, id);
-        if (!result) return sendJson(res, 404, { error: 'not found' });
+        if (!result) return sendJson(res, 404, { error: 'not found', code: 'BOOK_NOT_FOUND' });
         return sendJson(res, 200, result);
       }
 

@@ -973,8 +973,16 @@
       return fetch(u.href)
         .then(function (res) {
           if (res.status === 404) {
-            recordTiming('API ' + u.pathname, (window.performance || Date).now() - t0, 0);
-            return null;
+            // Only treat 404 as "missing book" when the Stage 1 Worker says so;
+            // an older Worker deployment returns plain 404 for unknown routes
+            // and should fall back to SqliteSource instead.
+            return res.json().catch(function () { return null; }).then(function (data) {
+              if (data && data.code === 'BOOK_NOT_FOUND') {
+                recordTiming('API ' + u.pathname, (window.performance || Date).now() - t0, 0);
+                return null;
+              }
+              throw new Error('book API 404');
+            });
           }
           if (!res.ok) throw new Error('book API ' + res.status);
           return res.json().then(function (data) {
