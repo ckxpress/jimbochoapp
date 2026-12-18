@@ -35,19 +35,17 @@ const PLACEHOLDERS = new Set(['128x170', '128x184']);
 
 const args = process.argv.slice(2);
 const RECHECK = args.includes('--recheck');
-const LIMIT = Number((args[args.indexOf('--limit') + 1] || 0)) || Infinity;
-
-main().catch((err) => {
-  console.error('\n✗ ' + err.message);
-  process.exit(1);
-});
+const limitIdx = args.indexOf('--limit');
+const LIMIT = limitIdx !== -1 ? (Number(args[limitIdx + 1] || 0) || Infinity) : Infinity;
 
 async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf8'));
   const cache = loadCache();
 
   // Every ISBN on every record: a title registered in paperback and hardback
-  // may only have one of them scanned.
+  // may only have one of them scanned. Within one `isbns[]` entry, however,
+  // the isbn13 and isbn10 are the same edition — once the isbn13 resolves to
+  // a cover, probing its isbn10 twin adds nothing.
   const records = [];
   for (const ds of manifest.datasets) {
     for (const file of ds.files.full) {
@@ -57,37 +55,173 @@ async function main() {
     }
   }
 
-  const wanted = [];
-  for (const rec of records) {
-    for (const isbn of isbnsOf(rec)) {
-      if (!RECHECK && Object.prototype.hasOwnProperty.call(cache, isbn)) continue;
-      if (!wanted.includes(isbn)) wanted.push(isbn);
-    }
-  }
+  const groups = editionGroups(records);
+  const { pending, skippedCachedTwins } = planGroups(groups, cache, { recheck: RECHECK });
+  const plannedIsbns = pending.reduce((n, g) => n + g.length, 0);
+  const maxLookups = Math.min(plannedIsbns, LIMIT);
 
-  const todo = wanted.slice(0, LIMIT === Infinity ? wanted.length : LIMIT);
   console.log(
     records.length.toLocaleString('en-US') + ' records · ' +
       Object.keys(cache).length.toLocaleString('en-US') + ' ISBNs already cached · ' +
-      todo.length.toLocaleString('en-US') + ' to look up\n'
+      'up to ' + maxLookups.toLocaleString('en-US') + ' to look up' +
+      (skippedCachedTwins ? ' (' + skippedCachedTwins.toLocaleString('en-US') + ' twins already covered)' : '') +
+      '\n'
   );
 
-  let done = 0;
-  let found = 0;
-  await pool(todo, CONCURRENCY, async (isbn) => {
-    const url = await probe(isbn);
-    cache[isbn] = url;
-    done++;
-    if (url) found++;
-    if (done % 100 === 0 || done === todo.length) {
-      saveCache(cache);
-      process.stdout.write('\r  looked up ' + done + '/' + todo.length + ' — ' + found + ' covers found   ');
-    }
+  const formatProgress = (done, found, skipped) => {
+    const target = Math.min(plannedIsbns - skipped, LIMIT);
+    return (
+      '\r  looked up ' + done + '/' + target + ' — ' + found + ' covers found' +
+      (skipped ? ', ' + skipped + ' twins skipped' : '') + '   '
+    );
+  };
+
+  const { done, found, skipped } = await resolveGroups(pending, cache, {
+    probe,
+    concurrency: CONCURRENCY,
+    limit: LIMIT,
+    onProgress({ done, found, skipped }) {
+      if (done % 100 === 0) {
+        saveCache(cache);
+        process.stdout.write(formatProgress(done, found, skipped));
+      }
+    },
   });
-  if (todo.length) process.stdout.write('\n');
+  if (done) process.stdout.write(formatProgress(done, found, skipped) + '\n');
   saveCache(cache);
 
   applyToShards(manifest, cache);
+}
+
+/**
+ * Groups ISBNs that refer to the same edition (the isbn13/isbn10 pair within
+ * one `isbns[]` entry). Separate entries in `isbns[]` stay separate groups,
+ * because paperback and hardback editions may only have one of them scanned.
+ */
+function editionGroups(records) {
+  const groups = [];
+  const byIsbn = new Map();
+
+  function addGroup(isbns) {
+    const uniq = [];
+    for (const v of isbns) {
+      if (v && !uniq.includes(v)) uniq.push(v);
+    }
+    if (!uniq.length) return;
+
+    let target = null;
+    for (const v of uniq) {
+      const existing = byIsbn.get(v);
+      if (!existing) continue;
+      if (!target) {
+        target = existing;
+      } else if (existing !== target) {
+        for (const x of existing) {
+          if (!target.includes(x)) target.push(x);
+          byIsbn.set(x, target);
+        }
+        existing.length = 0;
+      }
+    }
+
+    if (!target) {
+      target = [];
+      groups.push(target);
+    }
+    for (const v of uniq) {
+      if (!target.includes(v)) target.push(v);
+      byIsbn.set(v, target);
+    }
+  }
+
+  for (const rec of records) {
+    const inEntries = new Set();
+    for (const entry of rec.isbns || []) {
+      const pair = [];
+      if (entry.isbn13) { pair.push(entry.isbn13); inEntries.add(entry.isbn13); }
+      if (entry.isbn10) { pair.push(entry.isbn10); inEntries.add(entry.isbn10); }
+      if (pair.length) addGroup(pair);
+    }
+    if (rec.isbn && !inEntries.has(rec.isbn)) addGroup([rec.isbn]);
+  }
+
+  return groups
+    .filter((g) => g.length > 0)
+    .map((g) => (g.length > 1 ? g.slice().sort((a, b) => b.length - a.length) : g));
+}
+
+/**
+ * Filters edition groups down to the ISBNs still needing a probe.
+ *
+ * When `recheck` is false, a group is skipped if any ISBN in it already
+ * resolved to a cover in `cache`; otherwise only uncached ISBNs remain.
+ * When `recheck` is true, every group is kept in full so ISBN-13 runs first
+ * and its ISBN-10 twin is skipped live if the ISBN-13 hits.
+ */
+function planGroups(groups, cache, options) {
+  const recheck = Boolean(options && options.recheck);
+  const pending = [];
+  let skippedCachedTwins = 0;
+
+  for (const group of groups) {
+    if (recheck) {
+      pending.push(group.slice());
+      continue;
+    }
+    if (group.some((isbn) => Boolean(cache[isbn]))) {
+      for (const isbn of group) {
+        if (!Object.prototype.hasOwnProperty.call(cache, isbn)) skippedCachedTwins++;
+      }
+      continue;
+    }
+    const uncached = group.filter((isbn) => !Object.prototype.hasOwnProperty.call(cache, isbn));
+    if (uncached.length) pending.push(uncached);
+  }
+
+  return { pending, skippedCachedTwins };
+}
+
+/**
+ * Probes pending edition groups up to `limit` lookups. Within each group
+ * ISBNs are probed sequentially (ISBN-13 before ISBN-10) so a hit skips any
+ * remaining twin without racing another worker.
+ */
+async function resolveGroups(pending, cache, options) {
+  const probeFn = (options && options.probe) || probe;
+  const concurrency = (options && options.concurrency) || CONCURRENCY;
+  const limit = options && options.limit !== undefined ? options.limit : Infinity;
+  const onProgress = options && options.onProgress;
+
+  let started = 0;
+  let done = 0;
+  let found = 0;
+  let skipped = 0;
+  let next = 0;
+
+  const runners = Array.from({ length: Math.min(concurrency, pending.length) }, async () => {
+    while (next < pending.length && started < limit) {
+      const group = pending[next++];
+      for (let i = 0; i < group.length; i++) {
+        if (started >= limit) break;
+        started++;
+        const isbn = group[i];
+        const url = await probeFn(isbn);
+        cache[isbn] = url;
+        done++;
+        if (url) {
+          found++;
+          const remaining = group.length - i - 1;
+          if (remaining > 0) skipped += remaining;
+          if (onProgress) onProgress({ done, found, skipped });
+          break;
+        }
+        if (onProgress) onProgress({ done, found, skipped });
+      }
+    }
+  });
+  await Promise.all(runners);
+
+  return { done, found, skipped };
 }
 
 function isbnsOf(rec) {
@@ -196,14 +330,6 @@ function applyToShards(manifest, cache) {
   console.log('  The rest get a generated cover, with no lookup at page load.');
 }
 
-async function pool(items, size, worker) {
-  let next = 0;
-  const runners = Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) await worker(items[next++]);
-  });
-  await Promise.all(runners);
-}
-
 function loadCache() {
   try {
     return JSON.parse(fs.readFileSync(CACHE, 'utf8'));
@@ -216,3 +342,19 @@ function saveCache(cache) {
   fs.mkdirSync(path.dirname(CACHE), { recursive: true });
   fs.writeFileSync(CACHE, JSON.stringify(cache));
 }
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('\n✗ ' + err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  editionGroups,
+  planGroups,
+  resolveGroups,
+  isbnsOf,
+  coverUrl,
+  dimensions,
+};
