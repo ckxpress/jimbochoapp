@@ -74,57 +74,116 @@ function devEnv() {
       __exec: exec,
     };
   };
-  return {
-    DB: {
-      prepare: (sql) => statement(sql, []),
-      batch: (stmts) => Promise.all(stmts.map((st) => st.__exec())),
-    },
+  const db = {
+    prepare: (sql) => statement(sql, []),
+    batch: (stmts) => Promise.all(stmts.map((st) => st.__exec())),
   };
+  // Local site/data/books.db stores `docs` keyed by rowid matching `books.rowid`
+  // rather than a separate `docs(id, doc)` D1 database. Rewrite that single
+  // point lookup so the Worker's own bookById() runs locally unchanged.
+  const docsDb = {
+    prepare: (sql) => {
+      const translated = sql.replace(
+        /FROM docs WHERE id = \?/i,
+        'FROM books b JOIN docs d ON d.rowid = b.rowid WHERE b.id = ?'
+      );
+      return statement(translated, []);
+    },
+    batch: (stmts) => Promise.all(stmts.map((st) => st.__exec())),
+  };
+  return { DB: db, DOCS_DB: docsDb };
+}
+
+function sendJson(res, status, body) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'cache-control': 'no-store',
+  });
+  res.end(JSON.stringify(body));
+}
+
+function sendHtml(res, status, body) {
+  res.writeHead(status, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(body);
 }
 
 /** Handles the request, or returns false so the static server can have it. */
 function handle(req, res, url) {
-  if (url.pathname !== '/api/search') return false;
+  const p = url.pathname;
+  const isBookPage = p === '/book' || p.startsWith('/book/');
+  const isApi = p === '/api/search' || p === '/api/book' || p === '/api/books' || p === '/api/siblings';
+  if (!isApi && !isBookPage) return false;
 
   worker()
     .then(async (W) => {
-      const q = (url.searchParams.get('q') || '').trim();
-      const sort = url.searchParams.get('sort') || 'relevance';
-      const offset = Number(url.searchParams.get('offset') || 0) || 0;
-      const limit = Math.min(60, Number(url.searchParams.get('limit') || 18) || 18);
-      const wantFacets = url.searchParams.get('facets') !== '0';
+      const env = devEnv();
 
-      const filters = {};
-      for (const key of Object.keys(W.FACET_SQL)) {
-        const values = url.searchParams.getAll(key).filter(Boolean);
-        if (values.length) filters[key] = values;
+      if (p === '/api/search') {
+        const q = (url.searchParams.get('q') || '').trim();
+        const sort = url.searchParams.get('sort') || 'relevance';
+        const offset = Number(url.searchParams.get('offset') || 0) || 0;
+        const limit = Math.min(60, Number(url.searchParams.get('limit') || 18) || 18);
+        const wantFacets = url.searchParams.get('facets') !== '0';
+
+        const filters = {};
+        for (const key of Object.keys(W.FACET_SQL)) {
+          const values = url.searchParams.getAll(key).filter(Boolean);
+          if (values.length) filters[key] = values;
+        }
+
+        const where = W.buildWhere(q, filters);
+        const rows = await W.page(env, where, sort, limit, offset);
+        const total = await W.count(env, where, filters);
+        const facets = wantFacets ? await W.facetCounts(env, where, filters) : {};
+
+        return sendJson(res, 200, {
+          rows,
+          total: total.n,
+          totalExact: total.exact,
+          facetScan: W.FACET_SCAN_CAP,
+          facets,
+        });
       }
 
-      const env = devEnv();
-      const where = W.buildWhere(q, filters);
-      const rows = await W.page(env, where, sort, limit, offset);
-      const total = await W.count(env, where, filters);
-      const facets = wantFacets ? await W.facetCounts(env, where, filters) : {};
+      if (p === '/api/book') {
+        const id = (url.searchParams.get('id') || '').trim();
+        if (!id) return sendJson(res, 400, { error: 'missing id' });
+        const result = await W.bookById(env, id);
+        if (!result) return sendJson(res, 404, { error: 'not found' });
+        return sendJson(res, 200, result);
+      }
 
-      res.writeHead(200, {
-        'content-type': 'application/json; charset=utf-8',
-        'access-control-allow-origin': '*',
-        'cache-control': 'no-store',
-      });
-      res.end(JSON.stringify({
-        rows,
-        total: total.n,
-        totalExact: total.exact,
-        facetScan: W.FACET_SCAN_CAP,
-        facets,
-      }));
+      if (p === '/api/books') {
+        const ids = [...new Set(url.searchParams.getAll('id').map((v) => String(v || '').trim()).filter(Boolean))];
+        if (ids.length > W.BOOKS_MAX) return sendJson(res, 400, { error: 'too many ids (max ' + W.BOOKS_MAX + ')' });
+        const rows = await W.booksByIds(env, ids);
+        return sendJson(res, 200, { rows });
+      }
+
+      if (p === '/api/siblings') {
+        const isbn = (url.searchParams.get('isbn') || '').trim();
+        const exclude = (url.searchParams.get('exclude') || '').trim();
+        const rows = await W.siblings(env, isbn, exclude);
+        return sendJson(res, 200, { rows });
+      }
+
+      let id = (url.searchParams.get('id') || '').trim();
+      if (!id && p.startsWith('/book/')) {
+        try { id = decodeURIComponent(p.slice('/book/'.length)).trim(); } catch (err) {
+          return sendHtml(res, 400, '<!doctype html><meta charset="utf-8"><p>Invalid book id.</p>');
+        }
+      }
+      if (!id) return sendHtml(res, 400, '<!doctype html><meta charset="utf-8"><p>Missing book id.</p>');
+      const result = await W.bookById(env, id);
+      if (!result) return sendHtml(res, 404, '<!doctype html><meta charset="utf-8"><p>Not found.</p>');
+      return sendHtml(res, 200, W.renderBookPage(result.row, result.doc, url.href));
     })
     .catch((err) => {
-      res.writeHead(500, {
-        'content-type': 'application/json; charset=utf-8',
-        'access-control-allow-origin': '*',
-      });
-      res.end(JSON.stringify({ error: String((err && err.message) || err) }));
+      sendJson(res, 500, { error: String((err && err.message) || err) });
     });
 
   return true;

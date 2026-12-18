@@ -182,11 +182,11 @@
         // backend to open.
         totalBooks = manifest.totalBooks || 0;
         updateChrome();
-        // An API in the manifest means search and filtered browse are
-        // answered server-side; the file backend stays for the book page and
-        // as the fallback if the API cannot be reached. Without either, the
-        // JSON shards are loaded up front. Same UI in all three cases.
-        source = manifest.api && manifest.db ? ApiSource : manifest.db ? SqliteSource : JsonSource;
+        // An API in the manifest means search, book pages, shelves and siblings
+        // are answered server-side; the file backend stays as the fallback if
+        // the API cannot be reached or before DOCS_DB is populated. Without
+        // either, the JSON shards are loaded up front. Same UI in all three cases.
+        source = manifest.api ? ApiSource : manifest.db ? SqliteSource : JsonSource;
 
         // Fetch the precomputed landing view before anything else. It is one
         // small asset and it decides whether first paint needs the backend at
@@ -961,17 +961,97 @@
         });
     },
 
-    /* The book page still reads the file: `docs` is 124 MB of deflated full
-       records and stayed in R2 rather than going to D1. Opened lazily, so a
-       reader who only searches never pays for it. */
+    /* Book page, shelf batch lookups, and ISBN siblings now answer from the
+       Worker over D1 with zero WASM boot and zero R2 range requests. When
+       DOCS_DB is not bound yet (hasDoc === false) or if the API errors while
+       a database file is configured in the manifest, each method falls back
+       cleanly to SqliteSource. */
     record: function (id) {
-      return ensureFile().then(function () { return SqliteSource.record(id); });
+      var u = new URL(manifest.api.replace(/\/$/, '') + '/api/book');
+      u.searchParams.set('id', id);
+      var t0 = (window.performance || Date).now();
+      return fetch(u.href)
+        .then(function (res) {
+          if (res.status === 404) {
+            recordTiming('API ' + u.pathname, (window.performance || Date).now() - t0, 0);
+            return null;
+          }
+          if (!res.ok) throw new Error('book API ' + res.status);
+          return res.json().then(function (data) {
+            recordTiming('API ' + u.pathname, (window.performance || Date).now() - t0, data && data.row ? 1 : 0);
+            if (data && data.error) throw new Error(data.error);
+            if (!data || !data.row) return null;
+            if (data.hasDoc || !manifest.db) return mergeRecord(data.row, decodeDoc(data.doc));
+            // Transitional fallback before DOCS_DB is bound: read full doc from R2,
+            // or degrade gracefully to the browse row if the file cannot open.
+            return ensureFile()
+              .then(function () { return SqliteSource.record(id); })
+              .catch(function () { return mergeRecord(data.row, {}); });
+          });
+        })
+        .catch(function (err) {
+          if (!manifest.db) throw err;
+          return ensureFile().then(function () { return SqliteSource.record(id); });
+        });
     },
     byIds: function (ids) {
-      return ensureFile().then(function () { return SqliteSource.byIds(ids); });
+      if (!ids || !ids.length) return Promise.resolve([]);
+      var CHUNK = 100;
+      var base = manifest.api.replace(/\/$/, '') + '/api/books';
+      var batches = [];
+      for (var i = 0; i < ids.length; i += CHUNK) batches.push(ids.slice(i, i + CHUNK));
+      var t0 = (window.performance || Date).now();
+      return Promise.all(
+        batches.map(function (batch) {
+          var u = new URL(base);
+          batch.forEach(function (id) { u.searchParams.append('id', id); });
+          return fetch(u.href).then(function (res) {
+            if (!res.ok) throw new Error('books API ' + res.status);
+            return res.json();
+          }).then(function (data) {
+            if (data && data.error) throw new Error(data.error);
+            return (data && data.rows) || [];
+          });
+        })
+      )
+        .then(function (chunks) {
+          var found = {};
+          var count = 0;
+          chunks.forEach(function (rows) {
+            rows.map(mapSqlRow).forEach(function (r) {
+              found[r.id] = r;
+              count++;
+            });
+          });
+          recordTiming('API /api/books', (window.performance || Date).now() - t0, count);
+          return ids.map(function (id) { return found[id]; }).filter(Boolean);
+        })
+        .catch(function (err) {
+          if (!manifest.db) throw err;
+          return ensureFile().then(function () { return SqliteSource.byIds(ids); });
+        });
     },
     siblings: function (isbn, exclude) {
-      return ensureFile().then(function () { return SqliteSource.siblings(isbn, exclude); });
+      if (!isbn) return Promise.resolve([]);
+      var u = new URL(manifest.api.replace(/\/$/, '') + '/api/siblings');
+      u.searchParams.set('isbn', isbn);
+      if (exclude) u.searchParams.set('exclude', exclude);
+      var t0 = (window.performance || Date).now();
+      return fetch(u.href)
+        .then(function (res) {
+          if (!res.ok) throw new Error('siblings API ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (data && data.error) throw new Error(data.error);
+          var rows = (data && data.rows) || [];
+          recordTiming('API /api/siblings', (window.performance || Date).now() - t0, rows.length);
+          return rows.map(mapSqlRow);
+        })
+        .catch(function (err) {
+          if (!manifest.db) throw err;
+          return ensureFile().then(function () { return SqliteSource.siblings(isbn, exclude); });
+        });
     },
   };
 
@@ -1891,7 +1971,7 @@
         // still in R2 and the file backend still answers every query it ever
         // did, slowly. A reader whose network — or our Worker — is having a bad
         // minute gets the slow answer rather than no answer.
-        if (source === ApiSource && !ApiSource._failed) {
+        if (source === ApiSource && !ApiSource._failed && manifest.db) {
           ApiSource._failed = true;
           console.warn('search API unavailable: ' + err.message + '; falling back to the database file.');
           dbFallbackReason = err.message;
