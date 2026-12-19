@@ -230,6 +230,18 @@ check('buyer lists their requests', r.status === 200 && r.json.requests.length =
 
 r = await call('POST', '/api/admin/hide', A, { kind: 'book', id: bookId });
 check('non-admin cannot hide', r.status === 403, r);
+
+// The admin's uid is only known after their first sign-in, so ADMIN_UIDS
+// names an account that already exists as an ordinary user.
+const L = await token('late-admin', 'l@example.com');
+r = await call('GET', '/api/me', L);
+check('signs in as a user first', r.json.user.role === 'user', r.json.user);
+env.ADMIN_UIDS = 'admin-k,late-admin';
+r = await call('GET', '/api/me', L);
+check('becomes admin once ADMIN_UIDS names them', r.json.user.role === 'admin', r.json.user);
+env.ADMIN_UIDS = 'admin-k';
+r = await call('GET', '/api/me', L);
+check('and stops being one when removed', r.json.user.role === 'user', r.json.user);
 r = await call('POST', '/api/admin/hide', K, { kind: 'book', id: bookId });
 check('admin hides a community book', r.status === 200, r);
 check('hidden book leaves search', !db.prepare('SELECT 1 FROM books WHERE id = ?').get(bookId));

@@ -24,7 +24,7 @@ import { handleMarket } from './market.js';
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-19a';
+const VERSION = '2026-12-19b';
 
 const PAGE_MAX = 60;
 

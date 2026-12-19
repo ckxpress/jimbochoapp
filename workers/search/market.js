@@ -132,11 +132,20 @@ async function authenticate(ctx) {
     // other provider being switched on without this code knowing.
     throw new AuthError('this account has no verified email address', 403);
   }
+  const admins = String(env.ADMIN_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const role = admins.includes(claims.uid) ? 'admin' : 'user';
   let user = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(claims.uid).first();
+  if (user && user.role !== role) {
+    // ADMIN_UIDS is the source of truth for who is an admin, and the uid to
+    // put in it is only known after someone's first sign-in — so the row
+    // already exists by the time the list names them. Follow the list on
+    // every request, in both directions.
+    await env.DB.prepare('UPDATE users SET role = ?, updated_at = ? WHERE uid = ?')
+      .bind(role, nowIso(), claims.uid).run();
+    user = { ...user, role };
+  }
   if (!user) {
     const at = nowIso();
-    const admins = String(env.ADMIN_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
-    const role = admins.includes(claims.uid) ? 'admin' : 'user';
     await env.DB.prepare(
       'INSERT OR IGNORE INTO users (uid, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).bind(claims.uid, claims.email, defaultName(claims.email), role, 'active', at, at).run();
