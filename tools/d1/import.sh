@@ -38,6 +38,22 @@ applied() {
   grep -Fxq "$1" "$DONE" 2>/dev/null
 }
 
+# schema.sql drops `books`, and books people have added on the site live
+# nowhere else. Refuse rather than erase them. (The marketplace tables
+# themselves are never dropped; it is the community rows in `books` and the
+# search index that a full re-import would lose.) FORCE_DROP_COMMUNITY=1
+# overrides, for a database you know holds nothing worth keeping.
+if ! applied "schema"; then
+  N=$(npx wrangler d1 execute "$DB_NAME" $REMOTE --json \
+        --command "SELECT COUNT(*) AS n FROM books WHERE dataset = 'community'" 2>/dev/null \
+      | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s)[0].results[0].n)}catch(e){console.log(0)}})')
+  if [ "${N:-0}" != "0" ] && [ "${FORCE_DROP_COMMUNITY:-}" != "1" ]; then
+    echo "Refusing: $DB_NAME holds $N books added by people on the site, and schema.sql" >&2
+    echo "would drop them. Use tools/d1/sync.sh for an incremental update instead." >&2
+    exit 1
+  fi
+fi
+
 # Schema first. Dropping and recreating is deliberate: a half-finished import
 # left behind by a timeout is not a base to add rows to, and the only way to
 # clear a contentless FTS5 table reliably is to drop it.
@@ -52,6 +68,7 @@ fi
 # never revisited.
 echo "Migrations…"
 run tools/d1/migrate.sql
+run tools/d1/marketplace.sql
 
 echo "Data…"
 # Chunk filenames, in the order build-d1.js wrote them.

@@ -79,6 +79,11 @@ const PER_CHUNK = 500;      // statements per chunk file
 // wearing one. Stop and say so rather than spending a week of quota.
 const SANE_WRITES = 600000;
 
+// Books people add on the site; see isCommunity() below.
+const COMMUNITY = 'community';
+const COMMUNITY_ROWID_BASE = 1000000000000;
+
+
 const args = process.argv.slice(2);
 const DB_NAME = args[0];
 const DRY = args.includes('--dry');
@@ -134,13 +139,30 @@ async function main() {
 
 /* ---------------------------------------------------------------- reading */
 
-/** Every row of `books` as D1 holds it, hashed, keyed by id. */
+/* Books people add on the site live only in D1 (dataset 'community', rowids
+ * from 10^12 — see workers/search/record.js). This build never contains them,
+ * so to the diff they would look like rows that disappeared, and the plan
+ * would delete every one. They are not the build's to manage: they are left
+ * out of the comparison entirely, and their rowids are kept out of the
+ * maximum new registry rows are allocated above. */
+function isCommunity(r) {
+  return r.dataset === COMMUNITY || Number(r.rowid) >= COMMUNITY_ROWID_BASE;
+}
+
+/** Every registry row of `books` as D1 holds it, hashed, keyed by id. */
 function readRemoteBooks() {
   const byId = new Map();
+  let maxRowid = 0;
+  let community = 0;
   const seen = reader.pageBooks(COLUMNS, (rows) => {
-    for (const r of rows) byId.set(r.id, { rowid: r.rowid, hash: hashRow(r), row: r });
+    for (const r of rows) {
+      if (isCommunity(r)) { community++; continue; }
+      byId.set(r.id, { rowid: r.rowid, hash: hashRow(r), row: r });
+      if (r.rowid > maxRowid) maxRowid = r.rowid;
+    }
   });
-  return { byId: byId, reads: seen.reads, maxRowid: seen.maxRowid };
+  if (community) console.log('  ' + community.toLocaleString() + ' community rows left alone');
+  return { byId: byId, reads: seen.reads, maxRowid: maxRowid };
 }
 
 function readLocalBooks() {
@@ -262,11 +284,18 @@ function diffBooks(local, remote) {
   return { inserts, updates, deletes, writes, byColumn };
 }
 
+/* The Worker keeps the community dataset's own count current as books are
+ * added and hidden; the whole-catalogue total is summed from these rows. */
+function isCommunityFacet(k) {
+  const [scope, facet, value] = JSON.parse(k);
+  return (facet === 'dataset' && value === COMMUNITY) || scope === 'dataset:' + COMMUNITY;
+}
+
 function diffFacets(remote, local) {
   const sets = [];
   const dels = [];
-  for (const [k, n] of local) if (remote.get(k) !== n) sets.push({ k, n });
-  for (const k of remote.keys()) if (!local.has(k)) dels.push(k);
+  for (const [k, n] of local) if (!isCommunityFacet(k) && remote.get(k) !== n) sets.push({ k, n });
+  for (const k of remote.keys()) if (!local.has(k) && !isCommunityFacet(k)) dels.push(k);
   // facet_counts carries two indexes.
   const writes = (sets.length + dels.length) * 3;
   return { sets, dels, writes };
