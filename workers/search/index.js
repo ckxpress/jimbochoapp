@@ -17,16 +17,14 @@
  * Here the query runs beside the data, so a search is one round trip.
  */
 
-/* Bumped by hand whenever this file changes.
- *
- * The Worker is deployed by pasting this file into the dashboard editor,
- * because `wrangler deploy` needs permissions the D1 token deliberately does
- * not carry. A paste leaves no deployment record and no version, so there was
- * no way to tell whether what is running is what is in the repository —
- * which matters most exactly when something is wrong and the first question
- * is whether the fix is even live. The answer now comes back with every
- * response. */
-const VERSION = '2026-11-09b';
+import { handleMarket } from './market.js';
+
+/* Bumped by hand whenever this file changes, and returned with every search
+ * response, so what is running can be told apart from what is in the
+ * repository. Deploys now go through .github/workflows/worker.yml (wrangler
+ * bundles market.js, auth.js and record.js with the shared site and tools
+ * modules), so pasting this one file into the dashboard no longer works. */
+const VERSION = '2026-12-19a';
 
 const PAGE_MAX = 60;
 
@@ -124,10 +122,34 @@ function newMeter() {
   };
 }
 
+/* Who may call this API from a browser. The site, and a local `npm start`
+ * for development — the marketplace routes need a signed-in reader, and
+ * there is no way to test sign-in against a page that cannot call them. */
+const ORIGINS = ['https://jimbocho.app', 'http://localhost:8080'];
+
+function corsFor(request) {
+  const origin = request.headers.get('origin') || '';
+  return {
+    'access-control-allow-origin': ORIGINS.includes(origin) ? origin : ORIGINS[0],
+    'access-control-allow-headers': 'authorization, content-type',
+    'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'access-control-max-age': '86400',
+    vary: 'origin',
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname !== '/api/search') return json({ error: 'not found' }, 404);
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsFor(request) });
+    }
+    if (url.pathname !== '/api/search') {
+      const cors = corsFor(request);
+      const respond = (body, status, headers) => json(body, status, { ...cors, ...(headers || {}) });
+      const res = await handleMarket(request, env, respond);
+      return res || respond({ error: 'not found' }, 404);
+    }
 
     /* A Worker's own response is not cached at the edge by its cache-control
      * header the way an origin's would be — nothing is cached unless the

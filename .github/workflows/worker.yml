@@ -1,0 +1,87 @@
+# Tests and deploys the API Worker (search + marketplace) to Cloudflare.
+#
+# The Worker used to be pasted into the dashboard editor. That stopped being
+# possible when it grew past one file — the marketplace code imports the
+# importers' normaliser and the site's tokenizer, which wrangler bundles — and
+# it stopped being safe once the Worker began accepting writes: a deploy that
+# accepts people's books needs its tests run first and a record of what went
+# live.
+#
+# Needs, under Settings → Secrets and variables → Actions:
+#   secrets   CLOUDFLARE_API_TOKEN   the D1 token rebuild.yml uses, with
+#                                    Account → Workers Scripts : Edit added
+#             CLOUDFLARE_ACCOUNT_ID
+#   variables FIREBASE_PROJECT_ID    the Firebase project's id (public)
+#             ADMIN_UIDS             comma-separated Firebase uids of admins
+#
+# Without the token the tests still run and the deploy step says it skipped.
+name: Deploy API Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/**'
+      - 'tools/d1/marketplace.sql'
+      # Bundled into the Worker: a change to either changes what it runs.
+      - 'site/tokenize.js'
+      - 'site/derive.js'
+      - 'site/entities.js'
+      - 'tools/lib/normalize.js'
+      - '.github/workflows/worker.yml'
+  pull_request:
+    paths:
+      - 'workers/**'
+      - 'tools/d1/**'
+      - 'site/tokenize.js'
+      - 'site/derive.js'
+      - 'site/entities.js'
+      - 'tools/lib/normalize.js'
+      - '.github/workflows/worker.yml'
+
+concurrency:
+  group: api-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Test
+        run: |
+          npm run test:worker
+          npm run test:market
+
+      - name: Apply marketplace tables and deploy
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          ADMIN_UIDS: ${{ vars.ADMIN_UIDS }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "> Skipped: no \`CLOUDFLARE_API_TOKEN\` secret, so nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Additive and idempotent: CREATE ... IF NOT EXISTS only. Applied
+          # before the deploy so the new code never meets a missing table.
+          npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/marketplace.sql
+          cd workers/search
+          npx -y wrangler@4 deploy \
+            --var "FIREBASE_PROJECT_ID:${FIREBASE_PROJECT_ID}" \
+            --var "ADMIN_UIDS:${ADMIN_UIDS}" | tee /tmp/deploy.txt
+          {
+            echo "### Worker deployed"
+            echo '```'
+            grep -E 'Deployed|Current Version|https://' /tmp/deploy.txt || true
+            echo '```'
+            [ -n "$FIREBASE_PROJECT_ID" ] || echo "> No \`FIREBASE_PROJECT_ID\` variable: sign-in is off, marketplace writes answer 503."
+          } >> "$GITHUB_STEP_SUMMARY"

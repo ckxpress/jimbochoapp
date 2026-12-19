@@ -1,0 +1,110 @@
+-- The marketplace: people, the copies they hold, what they want, and the
+-- exchanges between them. Additive and idempotent, so it is safe to run on
+-- every deploy and every import — the same contract as migrate.sql.
+--
+-- Unlike everything else in this database, these rows exist nowhere else.
+-- books.db in R2 is rebuilt from public datasets and D1 can always be
+-- re-imported from it; a copy someone listed or a message they sent cannot.
+-- So nothing in tools/d1 may DROP these tables, and import.sh refuses to run
+-- schema.sql (which drops `books`) while community records exist.
+--
+-- Identity is Firebase Authentication's uid. Firebase holds the sign-in
+-- (email link only, for now); everything else about a person is here.
+
+CREATE TABLE IF NOT EXISTS users (
+  uid TEXT PRIMARY KEY,
+  email TEXT,
+  name TEXT,
+  district TEXT,             -- shown to others instead of an address
+  bio TEXT,
+  phone TEXT,                -- for the courier; shown only to the other side
+                             -- of an accepted request. Not verified.
+  role TEXT NOT NULL DEFAULT 'user',      -- 'user' | 'admin'
+  status TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'suspended'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- The full record of a book someone added to the catalogue. Registry records
+-- keep theirs in the R2 `docs` blob; a community record has no R2 copy until
+-- the nightly export, so its doc lives here and the book page reads it from
+-- the Worker. The browse/search row itself is in `books`, dataset 'community'.
+CREATE TABLE IF NOT EXISTS community_docs (
+  id TEXT PRIMARY KEY,       -- books.id, 'community:<ulid>'
+  uid TEXT NOT NULL,
+  doc TEXT NOT NULL,         -- JSON, the same record shape the importers build
+  status TEXT NOT NULL DEFAULT 'live',    -- 'live' | 'hidden'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_community_docs_uid ON community_docs(uid, created_at);
+
+-- One physical book someone has. price NULL = not priced yet (ask me),
+-- 0 = free to a good home.
+CREATE TABLE IF NOT EXISTS copies (
+  id TEXT PRIMARY KEY,
+  book_id TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  condition TEXT,            -- 'new' | 'like-new' | 'good' | 'fair' | 'poor'
+  price REAL,
+  currency TEXT NOT NULL DEFAULT 'HKD',
+  delivery TEXT NOT NULL DEFAULT 'both',  -- 'post' | 'meet' | 'both'
+  district TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'available', -- 'available' | 'reserved' | 'gone' | 'hidden'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_copies_book ON copies(book_id, status);
+CREATE INDEX IF NOT EXISTS idx_copies_uid ON copies(uid, status);
+
+CREATE TABLE IF NOT EXISTS wants (
+  uid TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  max_price REAL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (uid, book_id)
+);
+CREATE INDEX IF NOT EXISTS idx_wants_book ON wants(book_id);
+
+-- B asks A for a copy. Payment is settled between them for now (FPS, PayMe,
+-- cash at a meet-up); the states are the same ones a paid flow will need.
+--   asked → accepted → posted → received
+--   asked → declined | cancelled;  accepted → cancelled
+CREATE TABLE IF NOT EXISTS requests (
+  id TEXT PRIMARY KEY,
+  copy_id TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  buyer_uid TEXT NOT NULL,
+  seller_uid TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'asked',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_requests_buyer ON requests(buyer_uid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_requests_seller ON requests(seller_uid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_requests_copy ON requests(copy_id, status);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL,
+  sender_uid TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_request ON messages(request_id, created_at);
+
+-- Every write, append-only: who did what to which row, and what it held
+-- before. It is the moderation trail, the undo, and the per-account rate
+-- limit (writes by uid in the last day).
+CREATE TABLE IF NOT EXISTS revisions (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL,
+  before TEXT,
+  after TEXT,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_revisions_uid ON revisions(uid, at);
+CREATE INDEX IF NOT EXISTS idx_revisions_target ON revisions(target);
