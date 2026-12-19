@@ -49,6 +49,8 @@ var SHELL = [
   'entities.js',
   'dedupe.js',
   'schema.js',
+  'auth-config.js',
+  'market.js',
   'app.js',
   'install.js',
   'site.webmanifest',

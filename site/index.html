@@ -111,6 +111,7 @@
           <div class="menu-panel" id="menu-panel">
             <a class="btn ghost" href="#/shelf" id="shelf-link">我的書架 <span class="badge" id="shelf-count" hidden>0</span></a>
             <a class="btn ghost" href="#/scan">拍照加書</a>
+            <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
             <!-- A real path, not a hash route: /browse/ is the generated index
                  of the scope pages, outside the app. The footer link below is
                  what a crawler needs; this is what a reader needs, since the
@@ -184,6 +185,8 @@
       <div id="shelf-view" hidden></div>
       <!-- Building a shelf from a photograph of one -->
       <div id="scan-view" hidden></div>
+      <!-- Signing in, a reader's account and trades: site/market.js -->
+      <div id="market-view" hidden></div>
     </main>
 
     <footer class="footer">
@@ -209,6 +212,8 @@
     <script src="entities.js"></script>
     <script src="dedupe.js"></script>
     <script src="schema.js"></script>
+    <script src="auth-config.js"></script>
+    <script src="market.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

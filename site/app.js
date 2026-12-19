@@ -96,6 +96,7 @@
     shelf: document.getElementById('shelf-view'),
     shelfCount: document.getElementById('shelf-count'),
     scan: document.getElementById('scan-view'),
+    market: document.getElementById('market-view'),
   };
 
   /* ---------------- facet definitions ---------------- */
@@ -201,6 +202,12 @@
             if (!prerendered()) return ensureSource();
             ensureSource(); // opens in the background, for the first interaction
           });
+      })
+      .then(function () {
+        // Finishes an email-link sign-in if this page load is one, before
+        // the router runs, so it lands on the account page rather than the
+        // grid. A no-op when sign-in is not configured.
+        return window.Market ? Market.init(manifest).catch(function () {}) : null;
       })
       .then(function () {
         el.brandSub.textContent =
@@ -460,6 +467,10 @@
     } else if (path === '/scan') {
       showView('scan');
       renderScan();
+    } else if (window.Market && Market.handles(path)) {
+      // Signing in, a reader's account, trades: site/market.js.
+      showView('market');
+      Market.render(path, el.market);
     } else {
       showView('browse');
       render();
@@ -472,6 +483,7 @@
     el.about.hidden = name !== 'about';
     el.shelf.hidden = name !== 'shelf';
     el.scan.hidden = name !== 'scan';
+    if (el.market) el.market.hidden = name !== 'market';
     if (name !== 'browse') window.scrollTo(0, 0);
   }
 
@@ -2942,7 +2954,12 @@
       '<div class="detail-head"><div class="cover skeleton"></div><div><div class="skeleton" style="height:30px;width:70%"></div>' +
       '<div class="skeleton" style="height:16px;width:40%;margin-top:12px"></div></div></div></div>';
 
-    ensureSource().then(function () { return source.record(id); }).then(function (book) {
+    // A book someone added on the site is in D1 only, until the nightly
+    // export carries it into the file backend, so the Worker answers for it.
+    var lookup = window.Market && Market.isCommunity(id)
+      ? Market.communityRecord(id)
+      : ensureSource().then(function () { return source.record(id); });
+    lookup.then(function (book) {
       if (token !== renderToken) return;
       if (!book) {
         el.detail.innerHTML =
@@ -2970,6 +2987,7 @@
       document.title = (displayTitle(book) || '書刊') + ' — 神保町';
       render3ook(book, token);
       renderSiblings(book, token);
+      if (window.Market) Market.decorateDetail(book, el.detail);
     });
   }
 
@@ -4402,7 +4420,8 @@
   }
 
   function datasetById(id) {
-    return manifest.datasets.filter(function (d) { return d.id === id; })[0];
+    return manifest.datasets.filter(function (d) { return d.id === id; })[0] ||
+      (window.Market && id === Market.COMMUNITY_DATASET.id ? Market.COMMUNITY_DATASET : undefined);
   }
 
   function datasetName(id) {
@@ -4461,6 +4480,7 @@
     for (var i = 0; i < manifest.datasets.length; i++) {
       if (manifest.datasets[i].id === id) return manifest.datasets[i];
     }
+    if (window.Market && id === Market.COMMUNITY_DATASET.id) return Market.COMMUNITY_DATASET;
     return null;
   }
 
