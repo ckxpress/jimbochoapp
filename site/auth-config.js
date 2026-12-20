@@ -8,6 +8,6 @@
  * From the Firebase console → Project settings → General → Your apps → Web.
  */
 window.JIMBOCHO_AUTH = {
-  apiKey: 'AIzaSyAUXi-KVjKZ3RnZMA8JZ-0a0Q2MJKNa08M',
-  projectId: 'jimbocho-app',
+  apiKey: 'AIzaSyDEfefTNXyldS0hcigcPe__9zJRY_COnJo',
+  projectId: 'justbooks-store',
 };
