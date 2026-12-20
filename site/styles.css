@@ -2132,3 +2132,7 @@ a.tag-link:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* FPS payment QR */
+.mk-qr { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line, #ddd); border-radius: 8px; text-align: center; }
+.mk-qr img { image-rendering: pixelated; background: #fff; max-width: 100%; height: auto; }

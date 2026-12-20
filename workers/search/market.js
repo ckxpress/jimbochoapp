@@ -1,10 +1,10 @@
 /**
  * The marketplace API: people list the copies they have, say what they want,
- * and ask each other for books. Jimbocho holds no stock and, for now, no
- * money — buyer and seller settle between themselves (FPS, PayMe, cash at a
- * meet-up) and the seller posts the book or hands it over. The request states
- * below are the ones a paid flow will need too, so payments slot in later
- * without a migration.
+ * and ask each other for books. Jimbocho holds no stock. When Airwallex is
+ * configured (pay.js), a priced copy is paid for by FPS through Jimbocho: the
+ * buyer pays once the seller accepts, the seller posts once paid, and the
+ * seller is owed the money once the buyer confirms receipt. Without Airwallex,
+ * or for a free copy, the two settle between themselves as before.
  *
  * Everything a person writes is live the moment it is saved: a book added
  * here is searchable at once, because it goes straight into the same `books`
@@ -18,6 +18,7 @@ import {
   buildCommunityRecord, bookRow, searchText, BOOK_COLUMNS,
   COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
 } from './record.js';
+import { paymentsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, PayError } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
@@ -68,6 +69,9 @@ export async function handleMarket(request, env, respond) {
     if (method === 'GET' && path === '/api/copies') return respond(await listCopies(ctx), 200, noStore);
     if (method === 'GET' && path === '/api/book') return respond(await getBook(ctx), 200, noStore);
     if (method === 'GET' && seg[0] === 'users' && seg[1] && !seg[2]) return respond(await getUser(ctx, seg[1]), 200, noStore);
+    // Airwallex's own call, signed with the webhook secret rather than a
+    // Firebase token.
+    if (method === 'POST' && path === '/api/airwallex/webhook') return respond(await webhook(ctx), 200, noStore);
 
     const owned = ['me', 'books', 'copies', 'wants', 'requests', 'admin'];
     if (!owned.includes(seg[0])) return null;
@@ -87,14 +91,19 @@ export async function handleMarket(request, env, respond) {
     else if (path === '/api/requests' && method === 'POST') out = await addRequest(ctx, await body(request));
     else if (path === '/api/requests' && method === 'GET') out = await myRequests(ctx);
     else if (seg[0] === 'requests' && seg[1] && !seg[2] && method === 'GET') out = await getRequest(ctx, seg[1]);
+    else if (seg[0] === 'requests' && seg[1] && seg[2] === 'pay' && method === 'POST') out = await startPayment(ctx, seg[1]);
+    else if (seg[0] === 'requests' && seg[1] && seg[2] === 'pay' && method === 'GET') out = await paymentStatus(ctx, seg[1]);
     else if (seg[0] === 'requests' && seg[1] && seg[2] === 'messages' && method === 'POST') out = await addMessage(ctx, seg[1], await body(request));
     else if (seg[0] === 'requests' && seg[1] && seg[2] && method === 'POST') out = await moveRequest(ctx, seg[1], seg[2]);
     else if (path === '/api/admin/hide' && method === 'POST') out = await adminHide(ctx, await body(request));
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
+    else if (path === '/api/admin/payouts' && method === 'GET') out = await adminPayouts(ctx);
+    else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && method === 'POST') out = await settlePayment(ctx, seg[2], await body(request));
     else if (path === '/api/me' && method === 'POST') out = await getMe(ctx);
     else throw new HttpError(404, 'not found');
     return respond(out, 200, noStore);
   } catch (err) {
+    if (err instanceof PayError) console.error('airwallex', err.message);
     const status = err && err.status ? err.status : 500;
     return respond({ error: String((err && err.message) || err) }, status, noStore);
   }
@@ -170,8 +179,13 @@ function publicUser(u) {
 
 async function getMe(ctx) {
   const u = ctx.user;
+  const payout = await ctx.env.DB.prepare('SELECT fps_id, name FROM payout_accounts WHERE uid = ?').bind(u.uid).first();
   return {
-    user: { ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status },
+    user: {
+      ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
+      payout: payout || null,
+    },
+    payments: paymentsEnabled(ctx.env),
   };
 }
 
@@ -184,10 +198,22 @@ async function patchMe(ctx, input) {
     phone: phoneField(input, u.phone),
   };
   if (!next.name) throw new HttpError(400, 'a display name is required');
-  await write(ctx, 'user.update', 'user:' + u.uid, pick(u, Object.keys(next)), next, [
+  const statements = [
     ctx.env.DB.prepare('UPDATE users SET name = ?, district = ?, bio = ?, phone = ?, updated_at = ? WHERE uid = ?')
       .bind(next.name, next.district, next.bio, next.phone, nowIso(), u.uid),
-  ]);
+  ];
+  const payout = payoutFields(input);
+  if (payout === false) {
+    statements.push(ctx.env.DB.prepare('DELETE FROM payout_accounts WHERE uid = ?').bind(u.uid));
+  } else if (payout) {
+    statements.push(ctx.env.DB.prepare(
+      'INSERT INTO payout_accounts (uid, fps_id, name, updated_at) VALUES (?, ?, ?, ?)' +
+      ' ON CONFLICT(uid) DO UPDATE SET fps_id = excluded.fps_id, name = excluded.name, updated_at = excluded.updated_at'
+    ).bind(u.uid, payout.fps_id, payout.name, nowIso()));
+  }
+  // The revision records that payout details changed, not what they are.
+  await write(ctx, 'user.update', 'user:' + u.uid, pick(u, Object.keys(next)),
+    payout === undefined ? next : { ...next, payout: payout ? 'set' : 'removed' }, statements);
   ctx.user = { ...u, ...next };
   return getMe(ctx);
 }
@@ -206,6 +232,19 @@ function phoneField(input, current) {
   const s = String(input.phone || '').replace(/[\s\-()]/g, '');
   if (s && !/^\+?\d{8,15}$/.test(s)) throw new HttpError(400, 'that does not look like a phone number');
   return s;
+}
+
+/* Where the seller is paid: an FPS proxy (mobile, email or FPS ID) and the
+ * account holder's name. undefined = not in this request, false = remove. */
+function payoutFields(input) {
+  if (!('payout_fps' in input)) return undefined;
+  const fps = String(input.payout_fps || '').replace(/[\s\-()]/g, '');
+  const name = String(input.payout_name || '').replace(/\s+/g, ' ').trim();
+  if (!fps) return false;
+  const ok = /^\+?\d{8,15}$/.test(fps) || /^\d{7,9}$/.test(fps) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fps);
+  if (!ok) throw new HttpError(400, 'the FPS ID should be a mobile number, an email or an FPS ID');
+  if (!name || name.length > 80) throw new HttpError(400, 'give the name on the receiving account');
+  return { fps_id: fps.slice(0, 120), name };
 }
 
 async function getUser(ctx, uid) {
@@ -566,10 +605,15 @@ async function moveRequest(ctx, id, action) {
     env.DB.prepare('UPDATE requests SET status = ?, updated_at = ? WHERE id = ? AND status = ?')
       .bind(t[2], at, id, r.status),
   ];
+  const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
   if (action === 'accept') {
-    const copy = await env.DB.prepare('SELECT status FROM copies WHERE id = ?').bind(r.copy_id).first();
+    const copy = await env.DB.prepare('SELECT status, price FROM copies WHERE id = ?').bind(r.copy_id).first();
     if (!copy || copy.status !== 'available') throw new HttpError(409, 'that copy is no longer available');
     if (!user.phone) throw new HttpError(409, 'add a phone number to your profile first, so the courier can reach you');
+    if (paymentsEnabled(env) && copy.price > 0) {
+      const payout = await env.DB.prepare('SELECT 1 FROM payout_accounts WHERE uid = ?').bind(user.uid).first();
+      if (!payout) throw new HttpError(409, 'add an FPS ID to your profile first, so you can be paid');
+    }
     statements.push(
       env.DB.prepare("UPDATE copies SET status = 'reserved', updated_at = ? WHERE id = ? AND status = 'available'").bind(at, r.copy_id),
       // One copy, one buyer: the others asking for it are told no.
@@ -579,8 +623,26 @@ async function moveRequest(ctx, id, action) {
   } else if (action === 'cancel' && r.status === 'accepted') {
     statements.push(env.DB.prepare("UPDATE copies SET status = 'available', updated_at = ? WHERE id = ? AND status = 'reserved'")
       .bind(at, r.copy_id));
+    // Paid already: the buyer is owed the money back. FPS through Airwallex
+    // has no API refund, so it joins the admin's list to pay back by hand.
+    if (payment && payment.status === 'paid') {
+      statements.push(env.DB.prepare("UPDATE payments SET status = 'refund_due', updated_at = ? WHERE id = ? AND status = 'paid'")
+        .bind(at, payment.id));
+    }
+  } else if (action === 'posted') {
+    if (await needsPayment(env, r) && !(payment && payment.status === 'paid')) {
+      throw new HttpError(409, 'waiting for the buyer to pay');
+    }
   } else if (action === 'received') {
+    if (await needsPayment(env, r) && !(payment && payment.status === 'paid')) {
+      throw new HttpError(409, 'pay for the book first');
+    }
     statements.push(env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ?").bind(at, r.copy_id));
+    if (payment && payment.status === 'paid') {
+      statements.push(env.DB.prepare(
+        "UPDATE payments SET status = 'payout_due', released_at = ?, updated_at = ? WHERE id = ? AND status = 'paid'"
+      ).bind(at, at, payment.id));
+    }
   }
   await write(ctx, 'request.' + action, 'request:' + id, { status: r.status }, { status: t[2] }, statements);
   return getRequest(ctx, id);
@@ -602,6 +664,7 @@ async function getRequest(ctx, id) {
     env.DB.prepare('SELECT id, sender_uid, body, created_at FROM messages WHERE request_id = ? ORDER BY created_at LIMIT 500')
       .bind(id).all(),
   ]);
+  const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
   const shared = ['accepted', 'posted', 'received'].includes(r.status);
   const side = (u) => ({ ...publicUser(u), phone: shared && u && u.uid !== user.uid ? u.phone || '' : undefined });
   return {
@@ -613,6 +676,8 @@ async function getRequest(ctx, id) {
       buyer: side(buyer),
       seller: side(seller),
       messages: msgs.results || [],
+      payment: publicPayment(payment, r.buyer_uid === user.uid ? 'buyer' : 'seller'),
+      pay_online: paymentsEnabled(env) && !!copy && copy.price > 0,
     },
   };
 }
@@ -644,6 +709,176 @@ async function addMessage(ctx, id, input) {
     ctx.env.DB.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id),
   ]);
   return { message: { id: mid, sender_uid: ctx.user.uid, body: text, created_at: at } };
+}
+
+/* ------------------------------------------------------------------ payments */
+
+/** A priced copy, with Airwallex configured, is paid for through Jimbocho. */
+async function needsPayment(env, r) {
+  if (!paymentsEnabled(env)) return false;
+  const copy = await env.DB.prepare('SELECT price FROM copies WHERE id = ?').bind(r.copy_id).first();
+  return !!copy && copy.price > 0;
+}
+
+function feeFor(env, amount) {
+  const pct = Math.min(Math.max(Number(env.PLATFORM_FEE_PERCENT) || 0, 0), 50);
+  return Math.round(amount * pct) / 100;
+}
+
+function publicPayment(p, role) {
+  if (!p) return null;
+  const out = { status: p.status, amount: p.amount, currency: p.currency, paid_at: p.paid_at };
+  // The seller sees what they will receive; the buyer what they paid.
+  if (role !== 'buyer') { out.fee = p.fee; out.payout = Math.round((p.amount - p.fee) * 100) / 100; }
+  return out;
+}
+
+/**
+ * The buyer asks to pay: makes (or reuses) the payment row and its
+ * Airwallex intent, and returns a fresh FPS QR valid for ten minutes.
+ */
+async function startPayment(ctx, id) {
+  const { env, user } = ctx;
+  if (!paymentsEnabled(env)) throw new HttpError(503, 'payments are not set up');
+  const r = await loadRequest(ctx, id);
+  if (r.buyer_uid !== user.uid) throw new HttpError(403, 'only the buyer can pay');
+  if (r.status !== 'accepted') throw new HttpError(409, 'this request is ' + r.status);
+  if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
+  const copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first();
+  if (!copy || !(copy.price > 0)) throw new HttpError(409, 'this copy has no price to pay');
+
+  let p = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
+  if (p && p.status !== 'pending') return { payment: publicPayment(p, 'buyer') };
+  const at = nowIso();
+  if (!p) {
+    p = {
+      id: newId(), request_id: id, buyer_uid: r.buyer_uid, seller_uid: r.seller_uid,
+      amount: Math.round(copy.price * 100) / 100, currency: 'HKD', status: 'pending',
+    };
+    p.fee = feeFor(env, p.amount);
+    await write(ctx, 'payment.start', 'request:' + id, null, { payment: p.id, amount: p.amount }, [
+      env.DB.prepare(
+        'INSERT INTO payments (id, request_id, buyer_uid, seller_uid, amount, currency, fee, status, created_at, updated_at)' +
+        " VALUES (?, ?, ?, ?, ?, 'HKD', ?, 'pending', ?, ?) ON CONFLICT(request_id) DO NOTHING"
+      ).bind(p.id, id, p.buyer_uid, p.seller_uid, p.amount, p.fee, at, at),
+    ]);
+    // Two taps at once: whichever row won is the one to use.
+    p = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
+  }
+  if (!p.intent_id) {
+    const book = await env.DB.prepare('SELECT title_display AS title FROM books WHERE id = ?').bind(r.book_id).first();
+    const intent = await createIntent(env, {
+      requestId: p.id, amount: p.amount, orderId: p.id, description: book && book.title,
+    });
+    await env.DB.prepare('UPDATE payments SET intent_id = ?, updated_at = ? WHERE id = ? AND intent_id IS NULL')
+      .bind(intent.id, nowIso(), p.id).run();
+    p.intent_id = intent.id;
+  }
+  const qr = await fpsQr(env, p.intent_id, newId());
+  if (qr.status === 'SUCCEEDED') {
+    await markPaid(env, p, nowIso());
+  }
+  return { payment: publicPayment(p, 'buyer'), qrcode: qr.qrcode, expires_in: 600 };
+}
+
+/**
+ * Polled by the buyer's page while the QR is up. The webhook normally gets
+ * there first; this asks Airwallex directly in case it has not.
+ */
+async function paymentStatus(ctx, id) {
+  const { env } = ctx;
+  const r = await loadRequest(ctx, id);
+  const role = r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller';
+  const p = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
+  if (!p) return { payment: null };
+  if (p.status === 'pending' && p.intent_id && paymentsEnabled(env)) {
+    const intent = await getIntent(env, p.intent_id);
+    if (intent.status === 'SUCCEEDED' && sameAmount(intent, p)) {
+      await markPaid(env, p, nowIso());
+    }
+  }
+  return { payment: publicPayment(p, role) };
+}
+
+function sameAmount(intent, p) {
+  return Math.abs(Number(intent.amount) - p.amount) < 0.005 && String(intent.currency || 'HKD').toUpperCase() === 'HKD';
+}
+
+async function markPaid(env, p, at) {
+  // A QR scanned after the request was cancelled still takes the money:
+  // then it is owed straight back.
+  const r = await env.DB.prepare('SELECT status FROM requests WHERE id = ?').bind(p.request_id).first();
+  const to = r && ['cancelled', 'declined'].includes(r.status) ? 'refund_due' : 'paid';
+  p.status = to;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE payments SET status = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+      .bind(to, at, at, p.id),
+    env.DB.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, p.request_id),
+    env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind('airwallex', 'payment.paid', 'request:' + p.request_id, '{"status":"pending"}', JSON.stringify({ status: to }), at),
+  ]);
+}
+
+/** Airwallex tells us a payment went through. Signed; answered 200 even for
+ *  events we ignore, so Airwallex does not keep retrying them. */
+async function webhook(ctx) {
+  const { env, request } = ctx;
+  const raw = await request.text();
+  if (!(await verifyWebhook(env, request.headers, raw))) throw new HttpError(401, 'bad signature');
+  let event;
+  try { event = JSON.parse(raw); } catch (e) { throw new HttpError(400, 'body is not JSON'); }
+  if (event.name !== 'payment_intent.succeeded') return { ok: true, ignored: event.name };
+  const intent = (event.data && event.data.object) || {};
+  const p = await env.DB.prepare('SELECT * FROM payments WHERE intent_id = ? OR id = ?')
+    .bind(String(intent.id || ''), String(intent.merchant_order_id || '')).first();
+  if (!p) return { ok: true, unknown: true };
+  if (p.status === 'pending' && sameAmount(intent, p)) await markPaid(env, p, nowIso());
+  return { ok: true };
+}
+
+/**
+ * What Jimbocho owes: sellers whose buyers confirmed receipt, buyers whose
+ * paid request was cancelled, and paid books posted over 14 days ago that
+ * the buyer never confirmed (the admin decides those).
+ */
+async function adminPayouts(ctx) {
+  if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
+  const stale = new Date(Date.now() - 14 * 86400000).toISOString();
+  const res = await ctx.env.DB.prepare(
+    'SELECT p.*, r.status AS request_status, r.updated_at AS request_updated, b.title_display AS title,' +
+    ' us.name AS seller_name, us.email AS seller_email, ub.name AS buyer_name, ub.email AS buyer_email, ub.phone AS buyer_phone,' +
+    ' pa.fps_id AS seller_fps, pa.name AS seller_account_name' +
+    ' FROM payments p JOIN requests r ON r.id = p.request_id LEFT JOIN books b ON b.id = r.book_id' +
+    ' LEFT JOIN users us ON us.uid = p.seller_uid LEFT JOIN users ub ON ub.uid = p.buyer_uid' +
+    ' LEFT JOIN payout_accounts pa ON pa.uid = p.seller_uid' +
+    " WHERE p.status IN ('payout_due', 'refund_due')" +
+    "  OR (p.status = 'paid' AND r.status = 'posted' AND r.updated_at < ?)" +
+    ' ORDER BY p.updated_at LIMIT 200'
+  ).bind(stale).all();
+  return {
+    payouts: (res.results || []).map((p) => ({
+      ...p, payout: Math.round((p.amount - p.fee) * 100) / 100, overdue: p.status === 'paid',
+    })),
+  };
+}
+
+/** The admin made the transfer (or refund) and records it. */
+async function settlePayment(ctx, id, input) {
+  if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
+  const { env } = ctx;
+  const p = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(id).first();
+  if (!p) throw new HttpError(404, 'no such payment');
+  const done = String(input.done || '');
+  const from = { paid_out: ['payout_due', 'paid'], refunded: ['refund_due', 'paid'] }[done];
+  if (!from) throw new HttpError(400, 'done is paid_out or refunded');
+  if (!from.includes(p.status)) throw new HttpError(409, 'this payment is ' + p.status);
+  const ref = String(input.ref || '').trim().slice(0, 200);
+  const at = nowIso();
+  await write(ctx, 'payment.' + done, 'payment:' + id, { status: p.status }, { status: done, ref }, [
+    env.DB.prepare('UPDATE payments SET status = ?, settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = ?')
+      .bind(done, at, ref, at, id, p.status),
+  ]);
+  return { ok: true };
 }
 
 /* ------------------------------------------------------------------ admin */

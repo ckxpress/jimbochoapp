@@ -228,6 +228,153 @@ check('received copy is gone', db.prepare('SELECT status FROM copies WHERE id = 
 r = await call('GET', '/api/requests', B);
 check('buyer lists their requests', r.status === 200 && r.json.requests.length === 1 && r.json.requests[0].last_message === '順豐到付，謝謝', r);
 
+/* ------------------------------------------------ paying by FPS through Airwallex */
+
+const aw = { intents: {}, logins: 0, creates: 0 };
+env.__fetch = async (url, init) => {
+  const u = new URL(url);
+  const bodyIn = init && init.body ? JSON.parse(init.body) : {};
+  if (u.pathname === '/api/v1/authentication/login') {
+    aw.logins++;
+    if (init.headers['x-api-key'] !== 'key') return new Response('{"code":"unauthorized"}', { status: 401 });
+    return Response.json({ token: 'tok', expires_at: new Date(Date.now() + 1800000).toISOString() });
+  }
+  if (init.headers.authorization !== 'Bearer tok') return new Response('{}', { status: 401 });
+  if (u.pathname === '/api/v1/pa/payment_intents/create') {
+    aw.creates++;
+    const id = 'int_' + bodyIn.request_id;
+    aw.intents[id] = aw.intents[id] || { id, amount: bodyIn.amount, currency: bodyIn.currency, merchant_order_id: bodyIn.merchant_order_id, status: 'REQUIRES_PAYMENT_METHOD' };
+    return Response.json(aw.intents[id]);
+  }
+  let m = u.pathname.match(/^\/api\/v1\/pa\/payment_intents\/([^/]+)\/confirm$/);
+  if (m) {
+    const it = aw.intents[m[1]];
+    if (bodyIn.payment_method.type !== 'fps' || bodyIn.payment_method.fps.flow !== 'webqr') return new Response('{}', { status: 400 });
+    it.status = it.status === 'SUCCEEDED' ? 'SUCCEEDED' : 'REQUIRES_CUSTOMER_ACTION';
+    return Response.json({ ...it, next_action: { type: 'render_qrcode', qrcode: '00020101021226' + it.id } });
+  }
+  m = u.pathname.match(/^\/api\/v1\/pa\/payment_intents\/([^/]+)$/);
+  if (m) return Response.json(aw.intents[m[1]]);
+  throw new Error('unexpected Airwallex call ' + url);
+};
+
+r = await call('GET', '/api/me', A);
+check('payments off without Airwallex keys', r.json.payments === false, r.json);
+Object.assign(env, { AIRWALLEX_CLIENT_ID: 'cid', AIRWALLEX_API_KEY: 'key', AIRWALLEX_WEBHOOK_SECRET: 'whsec', AIRWALLEX_BASE: 'https://aw.test', PLATFORM_FEE_PERCENT: '10' });
+
+r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price: 60, delivery: 'post' });
+const paidCopy = r.json.copy.id;
+r = await call('POST', '/api/requests', B, { copy_id: paidCopy });
+const payReq = r.json.request.id;
+
+r = await call('POST', '/api/requests/' + payReq + '/pay', B);
+check('cannot pay before the seller accepts', r.status === 409, r);
+
+r = await call('POST', '/api/requests/' + payReq + '/accept', A);
+check('seller without an FPS ID cannot accept a priced copy', r.status === 409 && /FPS ID/.test(r.json.error), r);
+
+r = await call('PATCH', '/api/me', A, { payout_fps: 'not an id', payout_name: 'Chan Tai Man' });
+check('bad FPS ID → 400', r.status === 400, r);
+r = await call('PATCH', '/api/me', A, { payout_fps: '9876 5432', payout_name: 'CHAN TAI MAN' });
+check('seller saves an FPS ID', r.status === 200 && r.json.user.payout.fps_id === '98765432', r);
+r = await call('GET', '/api/users/seller-a');
+check('the FPS ID is not public', !JSON.stringify(r.json).includes('98765432'), r.json);
+
+r = await call('POST', '/api/requests/' + payReq + '/accept', A);
+check('then accepts', r.status === 200 && r.json.request.pay_online === true && r.json.request.payment === null, r);
+
+r = await call('POST', '/api/requests/' + payReq + '/posted', A);
+check('cannot post before the buyer pays', r.status === 409 && /waiting/.test(r.json.error), r);
+r = await call('POST', '/api/requests/' + payReq + '/received', B);
+check('buyer cannot confirm receipt unpaid', r.status === 409, r);
+
+r = await call('POST', '/api/requests/' + payReq + '/pay', A);
+check('seller cannot pay', r.status === 403, r);
+
+r = await call('POST', '/api/requests/' + payReq + '/pay', B);
+check('buyer gets an FPS QR', r.status === 200 && /^000201/.test(r.json.qrcode) && r.json.payment.amount === 60 && r.json.payment.status === 'pending', r);
+check('buyer does not see the fee split', r.json.payment.fee === undefined, r.json.payment);
+r = await call('POST', '/api/requests/' + payReq + '/pay', B);
+check('a second QR reuses the same intent', r.status === 200 && aw.creates === 1 && Object.keys(aw.intents).length === 1, aw);
+check('the Airwallex token is reused', aw.logins === 1, aw.logins);
+const intentId = Object.keys(aw.intents)[0];
+
+r = await call('GET', '/api/requests/' + payReq + '/pay', B);
+check('still pending before the scan', r.json.payment.status === 'pending', r.json);
+
+// Webhook: a bad signature is refused, a good one marks it paid.
+async function hook(event, secret, ts) {
+  const raw = JSON.stringify(event);
+  ts = String(ts || Date.now());
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = Buffer.from(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(ts + raw))).toString('hex');
+  const res = await worker.fetch(new Request('https://api.test/api/airwallex/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-timestamp': ts, 'x-signature': sig }, body: raw,
+  }), env, { waitUntil: () => {} });
+  return { status: res.status, json: await res.json() };
+}
+aw.intents[intentId].status = 'SUCCEEDED';
+const ev = { name: 'payment_intent.succeeded', data: { object: aw.intents[intentId] } };
+r = await hook(ev, 'wrong');
+check('webhook with a bad signature → 401', r.status === 401, r);
+r = await hook(ev, 'whsec', Date.now() - 3600000);
+check('webhook too old → 401', r.status === 401, r);
+r = await hook({ name: 'payment_intent.succeeded', data: { object: { ...aw.intents[intentId], amount: 1 } } }, 'whsec');
+check('webhook with the wrong amount does not mark paid',
+  db.prepare('SELECT status FROM payments WHERE request_id = ?').get(payReq).status === 'pending', r);
+r = await hook(ev, 'whsec');
+check('signed webhook marks it paid', r.status === 200 && db.prepare('SELECT status FROM payments WHERE request_id = ?').get(payReq).status === 'paid', r);
+r = await hook(ev, 'whsec');
+check('a repeated webhook is harmless', r.status === 200, r);
+
+r = await call('GET', '/api/requests/' + payReq, A);
+check('seller sees it paid, and what they will get', r.json.request.payment.status === 'paid' && r.json.request.payment.payout === 54, r.json.request.payment);
+
+r = await call('POST', '/api/requests/' + payReq + '/posted', A);
+check('seller posts once paid', r.status === 200, r);
+r = await call('POST', '/api/requests/' + payReq + '/received', B);
+check('buyer confirms receipt', r.status === 200, r);
+check('the seller is now owed', db.prepare('SELECT status FROM payments WHERE request_id = ?').get(payReq).status === 'payout_due');
+
+r = await call('GET', '/api/admin/payouts', A);
+check('non-admin cannot see payouts', r.status === 403, r);
+r = await call('GET', '/api/admin/payouts', K);
+const owed = r.json.payouts && r.json.payouts[0];
+check('admin sees what to pay and where', owed && owed.payout === 54 && owed.seller_fps === '98765432' && owed.seller_account_name === 'CHAN TAI MAN', r.json);
+r = await call('POST', '/api/admin/payouts/' + owed.id, K, { done: 'refunded' });
+check('cannot refund a payout that is due', r.status === 409, r);
+r = await call('POST', '/api/admin/payouts/' + owed.id, K, { done: 'paid_out', ref: 'AWX-123' });
+check('admin records the payout', r.status === 200 && db.prepare('SELECT status, settled_ref FROM payments WHERE id = ?').get(owed.id).settled_ref === 'AWX-123', r);
+r = await call('GET', '/api/admin/payouts', K);
+check('and it leaves the list', r.json.payouts.length === 0, r.json);
+
+// Paid, then cancelled: the buyer is owed a refund.
+r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'fair', price: 30, delivery: 'meet' });
+const c2 = r.json.copy.id;
+r = await call('POST', '/api/requests', B, { copy_id: c2 });
+const req2 = r.json.request.id;
+await call('POST', '/api/requests/' + req2 + '/accept', A);
+await call('POST', '/api/requests/' + req2 + '/pay', B);
+const int2 = Object.keys(aw.intents).find((k) => k !== intentId);
+aw.intents[int2].status = 'SUCCEEDED';
+r = await call('GET', '/api/requests/' + req2 + '/pay', B);
+check('polling finds the payment without a webhook', r.json.payment.status === 'paid', r.json);
+r = await call('POST', '/api/requests/' + req2 + '/cancel', A);
+check('cancel after paying', r.status === 200, r);
+check('the buyer is owed a refund', db.prepare('SELECT status FROM payments WHERE request_id = ?').get(req2).status === 'refund_due');
+r = await call('GET', '/api/admin/payouts', K);
+check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payouts[0].status === 'refund_due', r.json);
+
+// Free copies never involve payment.
+r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 0 });
+r = await call('POST', '/api/requests', B, { copy_id: r.json.copy.id });
+const req3 = r.json.request.id;
+await call('PATCH', '/api/me', A, { payout_fps: '' });
+r = await call('POST', '/api/requests/' + req3 + '/accept', A);
+check('a free copy needs no FPS ID', r.status === 200 && r.json.request.pay_online === false, r);
+r = await call('POST', '/api/requests/' + req3 + '/posted', A);
+check('and can be posted at once', r.status === 200, r);
+
 r = await call('POST', '/api/admin/hide', A, { kind: 'book', id: bookId });
 check('non-admin cannot hide', r.status === 403, r);
 
