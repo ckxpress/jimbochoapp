@@ -44,3 +44,27 @@ in use.
 Readers who were signed in on jimbocho.app sign in again at the new address;
 browser storage does not move between domains, and the shelf is the only part
 carried over.
+
+## Replacing the Firebase project
+
+Firebase uids belong to a project, so a new project (for a justbooks project
+id) gives every reader a new uid. The Worker handles that: when an unknown uid
+signs in with a verified email it already knows, it moves that account —
+copies, trades, messages, payout details, suspension — to the new uid
+(`adoptByEmail` in `workers/search/market.js`). Nobody loses anything; they
+just sign in again.
+
+1. Create the project, switch it to **Blaze** (Spark sends only 5 sign-in
+   emails a day), set a budget alert.
+2. Authentication → Sign-in method → Email/Password → enable **Email link**.
+   Settings → Authorized domains → add `justbooks.store`.
+3. Project settings → General → add a Web app; copy its `apiKey` and
+   `projectId` into `site/auth-config.js`.
+4. GitHub → Actions variables: `FIREBASE_PROJECT_ID` = the new id. Merge the
+   auth-config change, which redeploys the site; re-run *Deploy API Worker*
+   so it checks tokens against the new project.
+5. Sign in on justbooks.store, copy your new uid from Firebase →
+   Authentication → Users into `ADMIN_UIDS`, and re-run the Worker deploy.
+
+Do steps 3 and 4 together: in between, the site and the Worker disagree on
+the project and sign-in fails.

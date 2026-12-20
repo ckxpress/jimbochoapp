@@ -375,6 +375,24 @@ check('a free copy needs no FPS ID', r.status === 200 && r.json.request.pay_onli
 r = await call('POST', '/api/requests/' + req3 + '/posted', A);
 check('and can be posted at once', r.status === 200, r);
 
+// A new Firebase project gives everyone a new uid. Same verified email →
+// same account, with everything they listed and traded.
+{
+  const before = db.prepare("SELECT COUNT(*) AS n FROM copies WHERE uid = 'seller-a'").get().n;
+  const A2 = await token('seller-a-new', 'A@example.com');
+  r = await call('GET', '/api/me', A2);
+  check('new uid, same email → the same account', r.status === 200 && r.json.user.uid === 'seller-a-new' && r.json.user.phone === '+85298765432', r.json);
+  check('their copies moved', db.prepare("SELECT COUNT(*) AS n FROM copies WHERE uid = 'seller-a-new'").get().n === before && before > 0);
+  check('their trades moved', db.prepare("SELECT COUNT(*) AS n FROM requests WHERE seller_uid = 'seller-a'").get().n === 0);
+  check('their book record names the new uid',
+    JSON.parse(db.prepare('SELECT doc FROM community_docs WHERE id = ?').get(bookId).doc).contributor.uid === 'seller-a-new');
+  check('no second account', db.prepare("SELECT COUNT(*) AS n FROM users WHERE email = 'a@example.com'").get().n === 1);
+  // Signing in with the old project again moves it back: either way it is
+  // one account, owned by whoever holds the address.
+  r = await call('GET', '/api/me', A);
+  check('and adopts back', r.json.user.uid === 'seller-a' && r.json.user.phone === '+85298765432', r.json);
+}
+
 r = await call('POST', '/api/admin/hide', A, { kind: 'book', id: bookId });
 check('non-admin cannot hide', r.status === 403, r);
 

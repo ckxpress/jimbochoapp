@@ -153,6 +153,7 @@ async function authenticate(ctx) {
       .bind(role, nowIso(), claims.uid).run();
     user = { ...user, role };
   }
+  if (!user) user = await adoptByEmail(env, claims, role);
   if (!user) {
     const at = nowIso();
     await env.DB.prepare(
@@ -161,6 +162,40 @@ async function authenticate(ctx) {
     user = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(claims.uid).first();
   }
   return user;
+}
+
+/**
+ * A new uid with an email we already know: the same person, signed in
+ * through a different Firebase project (jimbocho-app was replaced by a new
+ * project when the site moved to justbooks.store, and uids are per project).
+ * Email-link sign-in proves they own the address, so their account — copies,
+ * trades, messages, payout details, suspension — moves to the new uid.
+ * Revisions keep the old uid: they are the record of who did what then.
+ */
+async function adoptByEmail(env, claims, role) {
+  const old = await env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?) AND uid <> ? ORDER BY created_at LIMIT 1')
+    .bind(claims.email, claims.uid).first();
+  if (!old) return null;
+  const from = old.uid;
+  const to = claims.uid;
+  const at = nowIso();
+  const q = (sql, ...args) => env.DB.prepare(sql).bind(...args);
+  await env.DB.batch([
+    q('UPDATE users SET uid = ?, role = ?, updated_at = ? WHERE uid = ?', to, role, at, from),
+    q("UPDATE community_docs SET doc = json_set(doc, '$.contributor.uid', ?) WHERE uid = ? AND json_valid(doc)", to, from),
+    q('UPDATE community_docs SET uid = ? WHERE uid = ?', to, from),
+    q('UPDATE copies SET uid = ? WHERE uid = ?', to, from),
+    q('UPDATE OR IGNORE wants SET uid = ? WHERE uid = ?', to, from),
+    q('UPDATE requests SET buyer_uid = ? WHERE buyer_uid = ?', to, from),
+    q('UPDATE requests SET seller_uid = ? WHERE seller_uid = ?', to, from),
+    q('UPDATE messages SET sender_uid = ? WHERE sender_uid = ?', to, from),
+    q('UPDATE OR IGNORE payout_accounts SET uid = ? WHERE uid = ?', to, from),
+    q('UPDATE payments SET buyer_uid = ? WHERE buyer_uid = ?', to, from),
+    q('UPDATE payments SET seller_uid = ? WHERE seller_uid = ?', to, from),
+    q('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)',
+      to, 'user.adopt', 'user:' + to, JSON.stringify({ uid: from }), JSON.stringify({ uid: to }), at),
+  ]);
+  return env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(to).first();
 }
 
 function defaultName(email) {
