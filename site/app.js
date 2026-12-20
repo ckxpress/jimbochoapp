@@ -972,6 +972,7 @@
       u.searchParams.set('offset', String(opts.offset || 0));
       u.searchParams.set('limit', String(opts.limit || PAGE_SIZE));
       if (!opts.facets) u.searchParams.set('facets', '0');
+      if (opts.held) u.searchParams.set('held', '1');
 
       var t0 = (window.performance || Date).now();
       return fetch(u.href).then(function (res) {
@@ -999,6 +1000,8 @@
       u.searchParams.set('offset', '0');
       u.searchParams.set('limit', String(limit || 20));
       u.searchParams.set('facets', '0');
+      // The best match, not the book most readers hold.
+      u.searchParams.set('held', 'off');
       return fetch(u.href)
         .then(function (res) {
           if (!res.ok) throw new Error('search API ' + res.status);
@@ -1878,6 +1881,9 @@
       renderFacets(unpackFacets(pre.facets));
       facetCounts.fresh = true;
       requestAnimationFrame(maybeLoadMore);
+      // The next page is read from offset 0 and de-duplicated, so the offset
+      // stays where it is.
+      mergeHeld(token, false);
       return Promise.resolve();
     }
 
@@ -1902,10 +1908,33 @@
         renderFacets(unpackFacets(data.facets));
         facetCounts.fresh = true;
         requestAnimationFrame(maybeLoadMore);
+        mergeHeld(token, true);
       });
     }
 
     return renderFromDatabase(token);
+  }
+
+  /**
+   * Books readers hold come first in the default order (the API ranks them
+   * so). A precomputed page was built before anyone listed anything, so ask
+   * the API for just the held books here and put them on top.
+   *
+   * The API's own pages count held books first, then the rest without them;
+   * after this merge the screen holds exactly that sequence, so the next page
+   * continues at results.length.
+   */
+  function mergeHeld(token, setOffset) {
+    if (source !== ApiSource) return;
+    ApiSource.query({ offset: 0, limit: 60, facets: false, held: true }).then(function (data) {
+      if (token !== renderToken || !data.rows || !data.rows.length) return;
+      var held = data.rows.map(mapSqlRow);
+      var ids = {};
+      held.forEach(function (r) { ids[r.id] = 1; });
+      results = held.concat(results.filter(function (r) { return !ids[r.id]; }));
+      if (setOffset) browseOffset = results.length;
+      renderGrid(false);
+    }, function () { /* the page as built is still a fine answer */ });
   }
 
   /** The original path: page query, then facets. */

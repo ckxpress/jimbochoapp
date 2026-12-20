@@ -24,7 +24,7 @@ import { handleMarket } from './market.js';
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-20';
+const VERSION = '2026-12-21';
 
 const PAGE_MAX = 60;
 
@@ -185,6 +185,10 @@ export default {
       const offset = clampInt(url.searchParams.get('offset'), 0, 0, 100000);
       const limit = clampInt(url.searchParams.get('limit'), 18, 1, PAGE_MAX);
       const wantFacets = url.searchParams.get('facets') !== '0';
+      // held=1: only the books readers hold, for the site to put on top of
+      // a precomputed page. held=off: plain relevance (the shelf scanner
+      // wants the best match, not the most-held one).
+      const heldParam = url.searchParams.get('held') || '';
 
       // Filters arrive as repeated params: ?publisher=A&publisher=B&year=2024
       const filters = {};
@@ -197,7 +201,17 @@ export default {
       const metered = { ...env, DB: meteredDb(env.DB, meter) };
 
       const where = buildWhere(q, filters);
-      const rows = await page(metered, where, sort, limit, offset);
+      if (heldParam === '1') {
+        const held = await heldBooks(metered, where, sort, HELD_MAX);
+        return json({ rows: held, total: held.length, v: VERSION }, 200, {
+          'cache-control': 'public, max-age=300',
+          'x-rows-read': String(meter.rows),
+          'x-d1-queries': String(meter.queries),
+        });
+      }
+      const rows = heldParam === 'off' || sort !== 'relevance'
+        ? await page(metered, where, sort, limit, offset)
+        : await heldFirstPage(metered, where, sort, limit, offset);
       const total = await count(metered, where, filters);
       const facets = wantFacets ? await facetCounts(metered, where, filters) : {};
 
@@ -277,6 +291,49 @@ export function order(sort, hasMatch) {
     case 'publisher': return "b.publisher, b.cover = '', " + t;
     default: return hasMatch ? 'bm25(books_fts)' : "b.cover = '', " + t;
   }
+}
+
+/* How many readers hold each book: a copy listed and not yet gone. The
+ * copies table is small next to books, so counting it per search is cheap;
+ * when it is not, this becomes a table kept up to date on each listing. */
+const HELD_CTE =
+  "WITH held AS (SELECT book_id, COUNT(DISTINCT uid) AS n FROM copies" +
+  " WHERE status IN ('available', 'reserved') GROUP BY book_id) ";
+const HELD_MAX = 500;
+
+/** The held books matching a search, most-held first, then the usual order. */
+export async function heldBooks(env, where, sort, max) {
+  const from = 'held h JOIN books b ON b.id = h.book_id' +
+    (where.match ? ' JOIN books_fts f ON f.rowid = b.rowid' : '');
+  const sql = HELD_CTE + 'SELECT ' + COLUMNS + ', h.n AS holders FROM ' + from + where.sql +
+    ' ORDER BY h.n DESC, ' + order(sort, !!where.match) + ' LIMIT ?';
+  try {
+    const res = await env.DB.prepare(sql).bind(...where.params, max).all();
+    return res.results || [];
+  } catch (err) {
+    // No marketplace tables (a bare search database): nothing is held.
+    if (/no such table/.test(String(err && err.message))) return [];
+    throw err;
+  }
+}
+
+/**
+ * The default ranking: books more readers hold come first, by how many
+ * hold them; everything else follows in the usual order. The held books are
+ * few, so they are fetched whole and the page is cut from held + the rest.
+ */
+export async function heldFirstPage(env, where, sort, limit, offset) {
+  const held = await heldBooks(env, where, sort, HELD_MAX);
+  if (!held.length) return page(env, where, sort, limit, offset);
+  const top = held.slice(offset, offset + limit);
+  if (top.length === limit) return top;
+  const rest = {
+    ...where,
+    sql: (where.sql ? where.sql + ' AND ' : ' WHERE ') +
+      "b.id NOT IN (SELECT book_id FROM copies WHERE status IN ('available', 'reserved'))",
+  };
+  const more = await page(env, rest, sort, limit - top.length, Math.max(0, offset - held.length));
+  return top.concat(more);
 }
 
 export async function page(env, where, sort, limit, offset) {
