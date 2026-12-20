@@ -532,10 +532,15 @@
       call('POST', '/api/books', body).then(function (d) {
         var out = box.querySelector('#mk-add-result');
         if (d.duplicate) {
+          sessionStorage.setItem('market.listAfterAdd', d.book.id);
           out.innerHTML = '<p>目錄已有這本書：' + bookLink(d.book.id, d.book.title_display || d.book.title) +
             '。打開它的頁面就可以上架。</p>';
           btn.disabled = false;
         } else {
+          // Adding a book only catalogues it; nobody can buy it until a copy
+          // is listed. Almost everyone adding a book has it in hand, so the
+          // book page opens with the listing form ready.
+          sessionStorage.setItem('market.listAfterAdd', d.book.id);
           location.hash = '#/book/' + encodeURIComponent(d.book.id);
         }
       }, function (err) { btn.disabled = false; handle(err, form); });
@@ -572,7 +577,7 @@
             (c.status === 'available' && !own ? '<button class="btn" type="button" data-ask="' + esc(c.id) + '">' +
               (Number(c.price) === 0 ? '索取' : '我想買') + '</button>' : '') +
             (own ? '<span class="mk-faint">（你上架的）</span>' : '') + '</li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人上架這本書。</p>') +
+        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人上架這本書。你手上有的話，按「我有這本，上架」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，上架</button>' +
         '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div><div id="mk-form-host"></div>';
@@ -591,6 +596,13 @@
         if (!signedIn()) { handle({ status: 401 }); return; }
         listForm(host.querySelector('#mk-form-host'), id);
       });
+      if (sessionStorage.getItem('market.listAfterAdd') === id && signedIn()) {
+        sessionStorage.removeItem('market.listAfterAdd');
+        var formHost = host.querySelector('#mk-form-host');
+        formHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">已加入目錄。填寫價錢和書況，就可以讓其他書友購買或索取。</p>');
+        listForm(formHost, id);
+        host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }, function () {
       host.remove(); // the record still stands on its own
     });
