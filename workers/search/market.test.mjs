@@ -401,6 +401,41 @@ r = await call('POST', '/api/admin/hide', K, { kind: 'user', id: 'seller-a' });
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1' });
 check('suspended account cannot write', r.status === 403, r);
 
+/* ------------------------------------------------ held books rank first */
+{
+  db.exec("DELETE FROM copies");
+  db.exec(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language, cover)
+    VALUES (20, 'hkpl-2025:a', 'hkpl-2025', '香港小說選甲', '香港小說選甲', 0, '甲', '商務', 2020, '', 'zh', ''),
+           (21, 'hkpl-2025:b', 'hkpl-2025', '香港小說選乙', '香港小說選乙', 0, '乙', '商務', 2021, '', 'zh', ''),
+           (22, 'hkpl-2025:c', 'hkpl-2025', '香港小說選丙', '香港小說選丙', 0, '丙', '商務', 2022, '', 'zh', '')`);
+  for (const [rowid, title] of [[20, '香港小說選甲'], [21, '香港小說選乙'], [22, '香港小說選丙']]) {
+    const { indexTokens } = await import('../../site/tokenize.js');
+    db.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').run(rowid, indexTokens(title).join(' '));
+  }
+  const at = new Date().toISOString();
+  const ins = db.prepare("INSERT INTO copies (id, book_id, uid, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
+  ins.run('h1', 'hkpl-2025:c', 'u1', 'available', at, at);
+  ins.run('h2', 'hkpl-2025:c', 'u2', 'available', at, at);
+  ins.run('h3', 'hkpl-2025:c', 'u2', 'available', at, at); // same person twice counts once
+  ins.run('h4', 'hkpl-2025:b', 'u3', 'reserved', at, at);
+  ins.run('h5', 'hkpl-2025:a', 'u4', 'gone', at, at);      // given away: no longer held
+  const ids = (j) => j.rows.map((x) => x.id);
+  r = await call('GET', '/api/search?facets=0&publisher=' + encodeURIComponent('商務') + '&limit=10');
+  check('browse: most-held first, then held, then the rest', JSON.stringify(ids(r.json).slice(0, 2)) === '["hkpl-2025:c","hkpl-2025:b"]' && r.json.total === ids(r.json).length, ids(r.json));
+  check('no book appears twice', new Set(ids(r.json)).size === ids(r.json).length, ids(r.json));
+  r = await call('GET', '/api/search?facets=0&publisher=' + encodeURIComponent('商務') + '&limit=1&offset=2');
+  const third = ids(r.json)[0];
+  check('paging continues past the held books', third && third !== 'hkpl-2025:c' && third !== 'hkpl-2025:b', ids(r.json));
+  r = await call('GET', '/api/search?facets=0&q=' + encodeURIComponent('"香港" AND "小說"'));
+  check('search: held first too', ids(r.json)[0] === 'hkpl-2025:c' && r.json.rows[0].holders === 2, ids(r.json));
+  r = await call('GET', '/api/search?facets=0&held=1&q=' + encodeURIComponent('"香港" AND "小說"'));
+  check('held=1 lists only held books, with counts', JSON.stringify(r.json.rows.map((x) => [x.id, x.holders])) === '[["hkpl-2025:c",2],["hkpl-2025:b",1]]', r.json.rows);
+  r = await call('GET', '/api/search?facets=0&sort=year&publisher=' + encodeURIComponent('商務'));
+  check('an explicit sort is left alone', ids(r.json)[0] === 'hkpl-2025:a', ids(r.json));
+  r = await call('GET', '/api/search?facets=0&held=off&q=' + encodeURIComponent('"香港" AND "小說"'));
+  check('held=off is plain relevance', r.json.rows.every((x) => x.holders === undefined), ids(r.json));
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 
