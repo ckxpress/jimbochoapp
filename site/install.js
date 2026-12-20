@@ -1,4 +1,4 @@
-/* 神保町 justbooks.store — "add to home screen / dock" encouragement.
+/* 義守書店 justbooks.store — "add to home screen / dock" encouragement.
  *
  * Two different worlds to serve:
  *   Chrome, Edge, Samsung, Brave  — fire `beforeinstallprompt`, so we can
@@ -126,7 +126,7 @@
   var STEPS = {
     ios: {
       title: '加到主畫面',
-      lead: '只需三步，神保町就會像一般應用程式一樣出現在主畫面。',
+      lead: '只需三步，義守書店就會像一般應用程式一樣出現在主畫面。',
       steps: [
         '按瀏覽器下方（或右上角）的「分享」' + SHARE_ICON,
         '在選單中向下捲動，選「加入主畫面」',
@@ -136,7 +136,7 @@
     },
     'mac-safari': {
       title: '加入 Dock',
-      lead: 'Safari 可以把神保町變成一個獨立視窗的應用程式。',
+      lead: 'Safari 可以把義守書店變成一個獨立視窗的應用程式。',
       steps: ['在選單列選「檔案」', '選「加入 Dock…」', '按「加入」'],
       note: '需要 macOS Sonoma（Safari 17）或以上。較舊版本可改用 Chrome 或 Edge 安裝。',
     },
@@ -202,7 +202,7 @@
     nudge.setAttribute('aria-label', '安裝應用程式');
     nudge.innerHTML =
       '<img src="icons/icon-192.png" width="44" height="44" alt="" />' +
-      '<div class="in-text"><strong>把神保町加到' +
+      '<div class="in-text"><strong>把義守書店加到' +
       (platform() === 'ios' ? '主畫面' : '桌面') +
       '</strong>' +
       '<span>一按即開，離線也可用。</span></div>' +

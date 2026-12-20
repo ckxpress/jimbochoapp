@@ -1,4 +1,4 @@
-/* 神保町 (jimbocho.app) — browse & search UI.
+/* 義守書店 (jimbocho.app) — browse & search UI.
    No build step, no dependencies: reads site/data/manifest.json, loads the
    slim index shards for browsing, and pulls a full shard only when a book is
    opened. */
@@ -3021,7 +3021,7 @@
           })
         );
       }
-      document.title = (displayTitle(book) || '書刊') + ' — 神保町';
+      document.title = (displayTitle(book) || '書刊') + ' — 義守書店';
       render3ook(book, token);
       renderSiblings(book, token);
       if (window.Market) Market.decorateDetail(book, el.detail);
@@ -3433,7 +3433,7 @@
   };
 
   function renderScan() {
-    document.title = '以照片建立書架 — 神保町';
+    document.title = '以照片建立書架 — 義守書店';
     if (window.ShelfScan) window.ShelfScan.Ocr.configure(ocrConfig());
 
     el.scan.innerHTML = scan.strips.length ? scanWorkHtml() : scanIntroHtml();
@@ -3453,7 +3453,7 @@
       '<div class="scan">' +
       '<a class="backlink" href="#/shelf">← 返回我的書架</a>' +
       '<h2>以照片建立書架</h2>' +
-      '<p class="scan-lead">拍下書架上的一排書，神保町會把照片切成一條條書脊，' +
+      '<p class="scan-lead">拍下書架上的一排書，義守書店會把照片切成一條條書脊，' +
       '逐本對照目錄。確認過的書才收進書架。</p>' +
       (supported
         ? '<p><label class="btn primary scan-pick" for="scan-file">選擇或拍攝照片' +
@@ -4092,7 +4092,7 @@
       );
       out.push('</div>');
       el.shelf.innerHTML = out.join('');
-      document.title = (mine ? '我的書架' : '分享的書架') + ' — 神保町';
+      document.title = (mine ? '我的書架' : '分享的書架') + ' — 義守書店';
       return;
     }
 
@@ -4119,7 +4119,7 @@
     out.push('<div class="grid" id="shelf-grid"></div>');
     out.push('</div>');
     el.shelf.innerHTML = out.join('');
-    document.title = (mine ? '我的書架' : '分享的書架') + ' — 神保町';
+    document.title = (mine ? '我的書架' : '分享的書架') + ' — 義守書店';
 
     var grid = document.getElementById('shelf-grid');
     grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
@@ -4250,7 +4250,7 @@
       // empty whenever the catalogue is large enough to use the SQLite
       // backend — which is always, at 446,090. This read「收錄 0 項書刊」on
       // the live site.
-      '<p><strong>神保町</strong>（jimbocho.app）是一個靜態書刊資料目錄，收錄 ' +
+      '<p><strong>義守書店</strong>（justbooks.store）是一個靜態書刊資料目錄，收錄 ' +
         fmt(manifest.totalBooks || rows.length) +
         ' 項書刊，全部瀏覽與搜尋均在瀏覽器內完成。資料由一個小型 Node 程式從公開資料集匯入。</p>'
     );
@@ -4364,7 +4364,7 @@
       shown = new Map();
       renderAbout();
     });
-    document.title = '資料說明 — 神保町';
+    document.title = '資料說明 — 義守書店';
   }
 
   /* ---------------- helpers ---------------- */
