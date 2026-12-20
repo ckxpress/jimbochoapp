@@ -58,8 +58,8 @@ browser ── Firebase Auth REST (email link) ──► ID token
 1. **Firebase** (free Spark plan is enough for email link):
    create a project; Authentication → Sign-in method → Email/Password →
    enable **Email link (passwordless sign-in)**; Settings → Authorized domains
-   → add `jimbocho.app`; Templates → Email address sign-in → customise the
-   action URL to `https://jimbocho.app/`. Then copy the web app's `apiKey`
+   → add `justbooks.store`. (The action URL can stay Firebase's default: its
+   handler sends the reader back to the page that asked for the link.) Then copy the web app's `apiKey`
    and `projectId` into `site/auth-config.js`.
 2. **Cloudflare**: give the `CLOUDFLARE_API_TOKEN` repository secret
    *Account → Workers Scripts : Edit* as well as D1 : Edit. Workers Paid

@@ -204,6 +204,7 @@
           });
       })
       .then(function () {
+        carryOver();
         // Finishes an email-link sign-in if this page load is one, before
         // the router runs, so it lands on the account page rather than the
         // grid. A no-op when sign-in is not configured.
@@ -689,6 +690,42 @@
       return Shelf.ids().length;
     },
   };
+
+  /**
+   * The site moved from jimbocho.app to justbooks.store, and a shelf kept in
+   * the old address's browser storage cannot be read from the new one. The
+   * page left at jimbocho.app (workers/move) reads it there and sends it here
+   * in the URL fragment, which never reaches a server:
+   *   #carry=<base64url JSON {items, to}>
+   * Merged rather than replaced, then the address bar shows where they were.
+   */
+  function carryOver() {
+    var m = /^#carry=([A-Za-z0-9_-]+)/.exec(location.hash);
+    if (!m) return;
+    var to = '';
+    try {
+      var b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var data = JSON.parse(new TextDecoder().decode(bytes));
+      to = typeof data.to === 'string' && data.to.charAt(0) === '#' ? data.to : '';
+      var items = data.items || {};
+      var mine = Shelf.all();
+      var added = 0;
+      Object.keys(items).forEach(function (id) {
+        if (Object.prototype.hasOwnProperty.call(mine, id)) return;
+        var e = items[id] || {};
+        mine[id] = { p: typeof e.p === 'number' ? e.p : null, at: typeof e.at === 'string' ? e.at : null };
+        added++;
+      });
+      if (added) Shelf.save();
+    } catch (err) {
+      // A damaged link should not stop the page; the old shelf stays where it was.
+    }
+    history.replaceState(null, '', location.pathname + location.search + to);
+  }
 
   /**
    * Asks what the book should sell for, pre-filled with its catalogue price.

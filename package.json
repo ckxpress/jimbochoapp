@@ -2,7 +2,7 @@
   "name": "jimbocho",
   "version": "1.0.0",
   "private": true,
-  "description": "神保町 (jimbocho.app) — browse and search book metadata, and keep a shelf of what you own. Ships with the Hong Kong ISBN / book-registration catalogue for 2025.",
+  "description": "神保町 (justbooks.store) — browse and search book metadata, and keep a shelf of what you own. Ships with the Hong Kong ISBN / book-registration catalogue for 2025.",
   "scripts": {
     "import": "node tools/import.js",
     "import:all": "node tools/import.js --all",

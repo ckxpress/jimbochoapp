@@ -1,4 +1,4 @@
-# 神保町 jimbocho.app
+# 神保町 justbooks.store
 #
 # Everything here is public book metadata and meant to be found.
 #
@@ -16,4 +16,4 @@ Allow: /
 # content, nothing a reader wants in a search result.
 Disallow: /diagnose.html
 
-Sitemap: https://jimbocho.app/sitemap.xml
+Sitemap: https://justbooks.store/sitemap.xml

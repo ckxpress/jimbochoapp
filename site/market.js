@@ -105,7 +105,7 @@
 
   /* The link in the email comes back to the site's root with ?mode=signIn
      &oobCode=… (Firebase console → Authentication → Templates → action URL
-     set to https://jimbocho.app/). The code is exchanged here, then removed
+     set to the site's own address). The code is exchanged here, then removed
      from the address bar so a reload or a shared URL does not replay it. */
   function sendLink(email) {
     var back = location.origin + location.pathname;

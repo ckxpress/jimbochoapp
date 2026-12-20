@@ -24,7 +24,7 @@ import { handleMarket } from './market.js';
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-19b';
+const VERSION = '2026-12-20';
 
 const PAGE_MAX = 60;
 
@@ -125,7 +125,8 @@ function newMeter() {
 /* Who may call this API from a browser. The site, and a local `npm start`
  * for development — the marketplace routes need a signed-in reader, and
  * there is no way to test sign-in against a page that cannot call them. */
-const ORIGINS = ['https://jimbocho.app', 'http://localhost:8080'];
+// justbooks.store since Dec 2026; jimbocho.app kept while readers move over.
+const ORIGINS = ['https://justbooks.store', 'https://jimbocho.app', 'http://localhost:8080'];
 
 function corsFor(request) {
   const origin = request.headers.get('origin') || '';
@@ -444,7 +445,9 @@ function json(body, status, headers) {
     status: status || 200,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'access-control-allow-origin': 'https://jimbocho.app',
+      // Search results are public and carry no credentials, so any origin
+      // may read them; this also keeps one cached copy right for every origin.
+      'access-control-allow-origin': '*',
       ...(headers || {}),
     },
   });

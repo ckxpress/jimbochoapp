@@ -66,7 +66,7 @@ Run `git sparse-checkout disable` to fill the clone in — about ten seconds and
 the remaining 50 MiB — if you are building the catalogue, since
 `npm run build:db` reads the shards, or working on the book page: on localhost
 the site runs in JSON-shard mode, because the R2 bucket's CORS policy allows
-only `https://jimbocho.app`, and a detail page then shows the index row's 8
+only the live site's origins (`https://justbooks.store`, `https://jimbocho.app`), and a detail page then shows the index row's 8
 fields instead of all 17.
 
 ### Working on the data

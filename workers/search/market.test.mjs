@@ -103,7 +103,7 @@ const env = {
 resetKeyCache();
 
 async function call(method, p, tok, bodyObj) {
-  const headers = { origin: 'https://jimbocho.app' };
+  const headers = { origin: 'https://justbooks.store' };
   if (tok) headers.authorization = 'Bearer ' + tok;
   if (bodyObj) headers['content-type'] = 'application/json';
   const res = await worker.fetch(

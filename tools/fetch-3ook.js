@@ -49,7 +49,7 @@ const FEED_OUT = path.join(ROOT, 'cache', '3ook-feed.json');
 const FEED = 'https://api.like.co/likernft/book/store/list';
 const LIMIT = 100;          // 500 is rejected; 100 comes back as 96–100
 const BASE = 'https://3ook.com/store/';
-const UA = 'jimbocho/1.0 (+https://jimbocho.app; 3ook availability)';
+const UA = 'jimbocho/1.0 (+https://justbooks.store; 3ook availability)';
 const TIMEOUT_MS = 30000;
 const MAX_PAGES = 200;      // ~20 are needed; a guard against a paging loop
 
