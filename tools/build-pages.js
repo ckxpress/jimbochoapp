@@ -31,7 +31,7 @@ const { scopeSlug, SCOPE_PLACEHOLDERS, SCOPE_DIR } = require('../site/scope-path
 
 const ROOT = path.join(__dirname, '..');
 const DEST = path.resolve(process.argv[2] || path.join(ROOT, '_site'));
-const ORIGIN = 'https://jimbocho.app';
+const ORIGIN = 'https://justbooks.store';
 
 /* Which facets earn a page.
  *
@@ -229,7 +229,7 @@ function jsonLd(scope, name, url) {
 function page(scope, name, siblings) {
   const url = ORIGIN + href(scope.dir);
   const desc = describe(scope, name);
-  const title = name + ' — 神保町 jimbocho.app';
+  const title = name + ' — 神保町 justbooks.store';
   const shown = Math.min(scope.rows.length, scope.total);
 
   return '<!doctype html>\n<html lang="zh-Hant-HK">\n<head>\n' +
@@ -247,7 +247,7 @@ function page(scope, name, siblings) {
     '<meta property="og:url" content="' + esc(url) + '">\n' +
     '<script type="application/ld+json">' + jsonLd(scope, name, url) + '</script>\n' +
     '</head>\n<body>\n' +
-    '<header><a class="home" href="/">神保町 <small>jimbocho.app</small></a>' +
+    '<header><a class="home" href="/">神保町 <small>justbooks.store</small></a>' +
     '<a class="app" href="' + esc(appLink(scope.facet, scope.value)) + '">在目錄中開啟 →</a></header>\n' +
     '<main>\n' +
     '<nav class="crumbs"><a href="/">首頁</a> › <a href="/browse/">' + esc(scope.spec.label) + '</a> › ' + esc(name) + '</nav>\n' +
@@ -285,13 +285,13 @@ function indexPage(groups) {
   return '<!doctype html>\n<html lang="zh-Hant-HK">\n<head>\n' +
     '<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-    '<title>瀏覽全部分類 — 神保町 jimbocho.app</title>\n' +
+    '<title>瀏覽全部分類 — 神保町 justbooks.store</title>\n' +
     '<meta name="description" content="' + esc(desc) + '">\n' +
     '<link rel="canonical" href="' + ORIGIN + '/browse/">\n' +
     '<link rel="stylesheet" href="/browse/scope.css">\n' +
     '<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">\n' +
     '</head>\n<body>\n' +
-    '<header><a class="home" href="/">神保町 <small>jimbocho.app</small></a>' +
+    '<header><a class="home" href="/">神保町 <small>justbooks.store</small></a>' +
     '<a class="app" href="/">在目錄中開啟 →</a></header>\n' +
     '<main class="browse">\n<nav class="crumbs"><a href="/">首頁</a> › 瀏覽</nav>\n' +
     '<h1>瀏覽全部分類</h1>\n<p class="count">' + total + ' 個分類頁。</p>\n' +

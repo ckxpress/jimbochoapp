@@ -32,7 +32,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const MANIFEST = path.join(ROOT, 'site', 'data', 'manifest.json');
-const SITE = 'https://jimbocho.app';
+const SITE = 'https://justbooks.store';
 
 const WANT_COVERS = process.argv.includes('--covers');
 

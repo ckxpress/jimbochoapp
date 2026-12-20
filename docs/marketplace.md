@@ -58,8 +58,8 @@ browser ── Firebase Auth REST (email link) ──► ID token
 1. **Firebase** (free Spark plan is enough for email link):
    create a project; Authentication → Sign-in method → Email/Password →
    enable **Email link (passwordless sign-in)**; Settings → Authorized domains
-   → add `jimbocho.app`; Templates → Email address sign-in → customise the
-   action URL to `https://jimbocho.app/`. Then copy the web app's `apiKey`
+   → add `justbooks.store`. (The action URL can stay Firebase's default: its
+   handler sends the reader back to the page that asked for the link.) Then copy the web app's `apiKey`
    and `projectId` into `site/auth-config.js`.
 2. **Cloudflare**: give the `CLOUDFLARE_API_TOKEN` repository secret
    *Account → Workers Scripts : Edit* as well as D1 : Edit. Workers Paid
@@ -71,6 +71,47 @@ browser ── Firebase Auth REST (email link) ──► ID token
 4. Merge. `worker.yml` runs the tests, creates the tables and deploys the
    Worker; `deploy.yml` publishes the site.
 
+## FPS payments (Airwallex)
+
+When the Worker has Airwallex keys, a priced copy is paid for through
+Jimbocho by FPS. Free copies, and everything when the keys are absent, work
+as before: the two people settle between themselves.
+
+1. Seller accepts. Selling a priced copy needs a **收款 FPS** (mobile, email
+   or FPS ID, plus the account name) on 我的帳戶; it is shown only to admins.
+2. Buyer taps **以 FPS 付款**. The Worker creates an Airwallex PaymentIntent
+   (HKD, the copy's price) and confirms it as an FPS web QR; the page draws
+   it (`site/vendor/qrcode.js`, MIT) and offers it as an image for paying
+   from the same phone. A QR lasts 10 minutes; tapping again makes a new one
+   for the same intent.
+3. Airwallex calls `POST /api/airwallex/webhook` with
+   `payment_intent.succeeded`; the page also polls, and the Worker asks
+   Airwallex directly, in case the webhook is late. The seller can mark the
+   book posted only once it is paid.
+4. Buyer confirms receipt → the payment is **待轉賬給賣家**. An admin sees it
+   under 我的帳戶 → 管理：待轉賬／退款, with the seller's FPS and the amount
+   less `PLATFORM_FEE_PERCENT`, pays it from Airwallex, and records it.
+5. Cancelled after paying, or a QR paid after cancelling → **待退款**: FPS
+   through Airwallex has no API refund, so the admin pays the buyer back the
+   same way. Books posted 14 days ago and never confirmed show there too.
+
+Payouts are made by hand for now; Airwallex's transfer API could do them
+once the HKD FPS beneficiary fields are confirmed against the account.
+
+Setup:
+
+1. Airwallex → Developer → API keys: create a key with Payment Acceptance
+   access. Make sure FPS is enabled as a payment method.
+2. Airwallex → Developer → Webhooks: add
+   `https://jimbocho-search.likerland.workers.dev/api/airwallex/webhook`
+   for `payment_intent.succeeded`, and copy its secret.
+3. GitHub → Settings → Secrets and variables → Actions → **Secrets**:
+   `AIRWALLEX_CLIENT_ID`, `AIRWALLEX_API_KEY`, `AIRWALLEX_WEBHOOK_SECRET`.
+   **Variables** (optional): `PLATFORM_FEE_PERCENT` (default 0), and
+   `AIRWALLEX_BASE` = `https://api-demo.airwallex.com` to try the sandbox.
+4. Re-run the *Deploy API Worker* workflow. Its summary says whether
+   payments are on.
+
 ## Testing
 
 ```sh
@@ -80,7 +121,7 @@ npm run test:worker   # the search API's metering, as before
 
 ## Not yet
 
-- Payments (Stripe Connect, held until the buyer confirms receipt).
+- Automatic payouts to sellers (made by hand from Airwallex for now).
 - Email alerts when a wanted book is listed; for now they show on `#/me`.
 - Community books reach the R2 database, and so offline use and the static
   browse pages, only once the nightly export exists. Search and book pages

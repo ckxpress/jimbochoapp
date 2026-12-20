@@ -405,7 +405,8 @@ npm run deploy
 ```
 
 That publishes the contents of `site/` to the `gh-pages` branch, which is what
-GitHub Pages serves at **https://jimbocho.app**. `site/CNAME` carries the custom
+GitHub Pages serves at **https://justbooks.store** (formerly jimbocho.app; see
+[docs/domain-move.md](docs/domain-move.md)). `site/CNAME` carries the custom
 domain; it must stay in `site/` so it lands at the root of the published branch,
 which is where GitHub looks for it. `main`
 holds the source; `gh-pages` holds only what is inside `site/`, at its root,

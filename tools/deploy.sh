@@ -102,7 +102,7 @@ while [ "$i" -lt 60 ]; do
 
   case "$state" in
     success)
-      echo "✓ published $(git rev-parse --short HEAD) — live at https://jimbocho.app"
+      echo "✓ published $(git rev-parse --short HEAD) — live at https://justbooks.store"
       exit 0 ;;
     failure|error)
       echo "✗ GitHub Pages deployment $state for $commit — the site still serves the previous build." >&2

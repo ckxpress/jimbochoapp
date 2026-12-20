@@ -108,3 +108,39 @@ CREATE TABLE IF NOT EXISTS revisions (
 );
 CREATE INDEX IF NOT EXISTS idx_revisions_uid ON revisions(uid, at);
 CREATE INDEX IF NOT EXISTS idx_revisions_target ON revisions(target);
+
+-- Where a seller is paid. Kept out of `users` because SQLite has no
+-- ADD COLUMN IF NOT EXISTS, and this file must stay safe to run twice.
+-- fps_id is an FPS proxy: a mobile number, an email or an FPS ID. Shown
+-- only to admins, who make the payout.
+CREATE TABLE IF NOT EXISTS payout_accounts (
+  uid TEXT PRIMARY KEY,
+  fps_id TEXT NOT NULL,
+  name TEXT NOT NULL,        -- account holder's name, as the bank has it
+  updated_at TEXT NOT NULL
+);
+
+-- A buyer's FPS payment for one request, taken through Airwallex into
+-- Jimbocho's account and paid on to the seller once the book arrives.
+--   pending → paid → payout_due → paid_out
+--   paid → refund_due → refunded            (cancelled after paying)
+-- The payment row's id is the Airwallex merchant_order_id.
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  buyer_uid TEXT NOT NULL,
+  seller_uid TEXT NOT NULL,
+  amount REAL NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'HKD',
+  fee REAL NOT NULL DEFAULT 0,  -- Jimbocho's cut; the seller gets amount - fee
+  intent_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  paid_at TEXT,
+  released_at TEXT,          -- buyer confirmed receipt: the seller is owed
+  settled_at TEXT,           -- paid out or refunded
+  settled_ref TEXT,          -- the admin's note: transfer reference
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_payments_intent ON payments(intent_id);

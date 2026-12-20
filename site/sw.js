@@ -1,4 +1,4 @@
-/* 神保町 jimbocho.app — service worker.
+/* 神保町 justbooks.store — service worker.
  *
  * Deliberately network-first for everything the app is made of. A cache-first
  * worker would be faster, but this site rebuilds its whole data set on every

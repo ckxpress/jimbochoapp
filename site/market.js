@@ -31,6 +31,9 @@
   var REQUEST_STATUS = {
     asked: '等待回覆', accepted: '已接受', declined: '已婉拒', cancelled: '已取消', posted: '已寄出', received: '已收到',
   };
+  var PAYMENT_STATUS = {
+    pending: '未付款', paid: '已付款', payout_due: '待轉賬給賣家', paid_out: '已轉賬給賣家', refund_due: '待退款', refunded: '已退款',
+  };
 
   /* ---------------------------------------------------------------- utils */
 
@@ -102,7 +105,7 @@
 
   /* The link in the email comes back to the site's root with ?mode=signIn
      &oobCode=… (Firebase console → Authentication → Templates → action URL
-     set to https://jimbocho.app/). The code is exchanged here, then removed
+     set to the site's own address). The code is exchanged here, then removed
      from the address bar so a reload or a shared URL does not replay it. */
   function sendLink(email) {
     var back = location.origin + location.pathname;
@@ -200,9 +203,10 @@
   }
 
   var me = null;
+  var payOn = false; // Airwallex configured on the Worker
   function loadMe(force) {
     if (me && !force) return Promise.resolve(me);
-    return call('GET', '/api/me').then(function (d) { me = d.user; return me; });
+    return call('GET', '/api/me').then(function (d) { me = d.user; payOn = !!d.payments; return me; });
   }
 
   /* Errors the reader can act on get said in words; a signed-out error
@@ -213,16 +217,24 @@
       location.hash = '#/signin';
       return;
     }
-    if (err && /phone number/.test(err.message || '')) {
-      // Accepting or asking for a book needs a phone number for the courier.
-      // Send them to fill it in, and back here afterwards.
-      alert('請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。填好後會帶你回到這裏。');
+    if (err && /phone number|FPS ID to your profile/.test(err.message || '')) {
+      // Accepting or asking for a book needs a phone number for the courier,
+      // and selling one needs an FPS ID to be paid to. Send them to fill it
+      // in, and back here afterwards.
+      alert(/FPS/.test(err.message)
+        ? '請先在「我的帳戶」填寫收款 FPS，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
+        : '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。填好後會帶你回到這裏。');
       sessionStorage.setItem('market.after', location.hash);
       location.hash = '#/me';
       return;
     }
     var msg = String((err && err.message) || err);
     if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。';
+    else if (/waiting for the buyer to pay/.test(msg)) msg = '買家付款後才可以寄出。';
+    else if (/pay for the book first/.test(msg)) msg = '請先付款。';
+    else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼、電郵或 FPS 識別碼。';
+    else if (/name on the receiving account/.test(msg)) msg = '請填寫收款戶口的名稱。';
+    else if (/payment provider/.test(msg)) msg = '付款服務暫時出錯，請稍後再試。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     if (host) {
@@ -345,6 +357,13 @@
           '<label><span>地區</span><input name="district" maxlength="40" placeholder="例如：旺角、沙田" value="' + esc(u.district) + '"></label>' +
           '<label><span>電話</span><input name="phone" type="tel" inputmode="tel" placeholder="速遞需要；交易確認後才會給對方看" value="' + esc(u.phone) + '"></label>' +
           '<label><span>簡介</span><textarea name="bio" maxlength="500" rows="2">' + esc(u.bio) + '</textarea></label>' +
+          (payOn
+            ? '<label><span>收款 FPS</span><input name="payout_fps" placeholder="手機、電郵或 FPS 識別碼；賣書才需要" value="' +
+              esc(u.payout ? u.payout.fps_id : '') + '"></label>' +
+              '<label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名" value="' +
+              esc(u.payout ? u.payout.name : '') + '"></label>' +
+              '<p class="mk-faint">買家經 Jimbocho 以 FPS 付款，確認收書後，我們轉賬到這個 FPS。只有管理員看得到。</p>'
+            : '') +
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
           '<h2 class="section-title">我上架的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
@@ -352,15 +371,18 @@
           '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
           (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
             : '<p class="mk-faint">在書的頁面按「想要這本」，有人上架時這裏會顯示。</p>') +
+          (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
         box.querySelector('#mk-signout').addEventListener('click', signOut);
         var form = box.querySelector('#mk-profile');
         form.addEventListener('submit', function (e) {
           e.preventDefault();
-          call('PATCH', '/api/me', {
+          var change = {
             name: form.name.value, district: form.district.value, phone: form.phone.value, bio: form.bio.value,
-          }).then(function (d) {
+          };
+          if (form.payout_fps) { change.payout_fps = form.payout_fps.value; change.payout_name = form.payout_name.value; }
+          call('PATCH', '/api/me', change).then(function (d) {
             me = d.user;
             form.querySelector('.mk-status').textContent = '已儲存';
             var back = sessionStorage.getItem('market.after');
@@ -386,6 +408,7 @@
           });
         });
         if (u.role === 'admin') renderAdmin(box.querySelector('#mk-admin'));
+        if (u.role === 'admin' && payOn) renderPayouts(box.querySelector('#mk-payouts'));
       })
       .catch(function (err) { handle(err, box); });
   }
@@ -433,6 +456,41 @@
     }, function (err) { handle(err, host); });
   }
 
+  /* What Jimbocho owes: transfer it in Airwallex (or the bank), then record
+     it here with the reference. */
+  function renderPayouts(host) {
+    call('GET', '/api/admin/payouts').then(function (d) {
+      if (!d.payouts.length) { host.innerHTML = '<p class="mk-faint">沒有待處理的款項。</p>'; return; }
+      host.innerHTML = '<ul class="mk-list">' + d.payouts.map(function (p) {
+        var refund = p.status === 'refund_due';
+        var head = refund ? '退款給買家 ' + esc(p.buyer_name) : '轉賬給賣家 ' + esc(p.seller_name);
+        var amount = refund ? p.amount : p.payout;
+        var where = refund
+          ? '買家：' + esc(p.buyer_email || '') + (p.buyer_phone ? ' · ' + esc(p.buyer_phone) : '') + '（請聯絡買家取得 FPS）'
+          : 'FPS ' + esc(p.seller_fps || '（未填）') + ' · ' + esc(p.seller_account_name || '');
+        return '<li><strong>' + head + ' HK$' + esc(amount) + '</strong>' +
+          (p.overdue ? ' <span class="mk-tag">寄出超過 14 天，買家未確認</span>' : '') +
+          '<div class="mk-faint">' + bookLink(p.book_id || '', p.title) + ' · 付款 HK$' + esc(p.amount) +
+          (p.fee ? '，平台費 HK$' + esc(p.fee) : '') + ' · ' + esc(when(p.paid_at)) + '</div>' +
+          '<div class="mk-faint">' + where + '</div>' +
+          '<a href="#/request/' + encodeURIComponent(p.request_id) + '">查看交易</a> · ' +
+          '<button class="linkish" type="button" data-settle="' + (refund ? 'refunded' : 'paid_out') + '" data-id="' + esc(p.id) + '">' +
+          (refund ? '已退款' : '已轉賬') + '</button>' +
+          (p.overdue ? ' · <button class="linkish" type="button" data-settle="refunded" data-id="' + esc(p.id) + '">已退款</button>' : '') +
+          '</li>';
+      }).join('') + '</ul>';
+      host.querySelectorAll('[data-settle]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var ref = prompt('轉賬參考編號（可留空）', '');
+          if (ref === null) return;
+          call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.id), { done: b.dataset.settle, ref: ref }).then(function () {
+            renderPayouts(host);
+          }, function (err) { handle(err, host); });
+        });
+      });
+    }, function (err) { handle(err, host); });
+  }
+
   function renderRequests(box) {
     call('GET', '/api/requests').then(function (d) {
       var rows = d.requests;
@@ -458,12 +516,24 @@
       var q = d.request;
       var other = q.role === 'buyer' ? q.seller : q.buyer;
       var c = q.copy || {};
-      var actions = ((NEXT[q.role] || {})[q.status] || []).map(function (a) {
+      var pay = q.payment;
+      var paid = pay && pay.status !== 'pending';
+      // Paid through Jimbocho: nothing is posted or received before the money is in.
+      var waitingPay = q.pay_online && q.status === 'accepted' && !paid;
+      var actions = ((NEXT[q.role] || {})[q.status] || []).filter(function (a) {
+        return !(waitingPay && (a[0] === 'posted' || a[0] === 'received'));
+      });
+      if (waitingPay && q.role === 'buyer') actions.unshift(['pay', '以 FPS 付款 ' + price(c.price), true]);
+      actions = actions.map(function (a) {
         return '<button class="btn' + (a[2] ? ' primary' : '') + '" type="button" data-act="' + a[0] + '">' + esc(a[1]) + '</button>';
       }).join(' ');
       var guide = {
         asked: q.role === 'seller' ? '接受後，這本書會為對方預留，雙方可以看到對方的電話。' : '等待對方回覆。',
-        accepted: '請在訊息中約定付款（FPS、PayMe 或面交付款）及寄送方式。' + (q.role === 'seller' ? '寄出或交收後按「已寄出」。' : '收到書後按「已收到」。'),
+        accepted: waitingPay
+          ? (q.role === 'buyer' ? '請經 Jimbocho 以 FPS 付款。付款後賣家會寄出，你確認收到後款項才轉給賣家。' : '等待買家經 Jimbocho 付款，付款後這裏會通知你寄出。')
+          : q.pay_online
+            ? (q.role === 'seller' ? '買家已付款。請寄出或交收，然後按「已寄出」。' : '已付款。收到書後按「已收到」，款項才會轉給賣家。')
+            : '請在訊息中約定付款（FPS、PayMe 或面交付款）及寄送方式。' + (q.role === 'seller' ? '寄出或交收後按「已寄出」。' : '收到書後按「已收到」。'),
         posted: q.role === 'buyer' ? '收到書後請按「已收到」。' : '等待對方確認收到。',
         received: '交易完成。',
       }[q.status] || '';
@@ -475,7 +545,10 @@
         '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · ' +
         esc(DELIVERY[c.delivery] || '') + (c.district ? ' · ' + esc(c.district) : '') + '</p>' +
         (c.note ? '<p class="mk-quote">' + esc(c.note) + '</p>' : '') +
-        '<p>' + esc(guide) + '</p><div class="mk-actions">' + actions + '</div>' +
+        (pay ? '<p class="mk-faint">付款：' + esc(PAYMENT_STATUS[pay.status] || pay.status) + ' · HK$' + esc(pay.amount) +
+          (q.role === 'seller' && pay.payout !== undefined ? '，你會收到 HK$' + esc(pay.payout) + (pay.fee ? '（扣除平台費 HK$' + esc(pay.fee) + '）' : '') : '') +
+          '</p>' : '') +
+        '<p>' + esc(guide) + '</p><div class="mk-actions">' + actions + '</div><div id="mk-pay"></div>' +
         '<h2 class="section-title">訊息</h2><ul class="mk-messages">' +
         q.messages.map(function (m) {
           var mine = m.sender_uid !== (other && other.uid);
@@ -486,6 +559,7 @@
             '<button class="btn" type="submit">傳送</button></form>' : '');
       box.querySelectorAll('[data-act]').forEach(function (b) {
         b.addEventListener('click', function () {
+          if (b.dataset.act === 'pay') { payNow(box, id, b); return; }
           b.disabled = true;
           call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function () {
             renderRequest(box, id);
@@ -504,6 +578,62 @@
         });
       }
     }, function (err) { handle(err, box); });
+  }
+
+  /* --------------------------------------------------------------- paying */
+
+  var qrLib = null;
+  function loadQrLib() {
+    if (window.qrcode) return Promise.resolve(window.qrcode);
+    if (qrLib) return qrLib;
+    qrLib = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'vendor/qrcode.js';
+      s.onload = function () { resolve(window.qrcode); };
+      s.onerror = function () { qrLib = null; reject(new Error('could not load the QR code drawer')); };
+      document.head.appendChild(s);
+    });
+    return qrLib;
+  }
+
+  var polling = null;
+  function stopPolling() {
+    if (polling) { clearInterval(polling); polling = null; }
+  }
+
+  /* Shows the FPS QR from Airwallex and waits for the bank to pay it. On a
+     phone the reader cannot scan their own screen, so the QR can also be
+     saved and opened from the photo album in the banking app. */
+  function payNow(box, id, button) {
+    var host = box.querySelector('#mk-pay');
+    button.disabled = true;
+    stopPolling();
+    Promise.all([call('POST', '/api/requests/' + encodeURIComponent(id) + '/pay'), loadQrLib()]).then(function (r) {
+      var d = r[0];
+      if (!d.qrcode) { renderRequest(box, id); return; } // already paid
+      var qr = r[1](0, 'M');
+      qr.addData(d.qrcode);
+      qr.make();
+      var img = qr.createDataURL(6, 16);
+      host.innerHTML = '<div class="mk-qr"><img alt="FPS 付款二維碼" width="240" height="240" src="' + img + '">' +
+        '<p><strong>HK$' + esc(d.payment.amount) + '</strong> · 用銀行或電子錢包 app 掃描（轉數快 FPS）</p>' +
+        '<p class="mk-faint">10 分鐘內有效。用同一部手機付款：<a download="jimbocho-fps.gif" href="' + img + '">儲存二維碼</a>，再在銀行 app 從相簿掃描。</p>' +
+        '<p class="mk-faint mk-pay-status">等待付款…</p></div>';
+      host.scrollIntoView && host.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      var started = Date.now();
+      polling = setInterval(function () {
+        if (!document.body.contains(host)) { stopPolling(); return; }
+        if (Date.now() - started > 10 * 60000) {
+          stopPolling();
+          host.querySelector('.mk-pay-status').textContent = '二維碼已過期，請再按付款。';
+          button.disabled = false;
+          return;
+        }
+        call('GET', '/api/requests/' + encodeURIComponent(id) + '/pay').then(function (s) {
+          if (s.payment && s.payment.status !== 'pending') { stopPolling(); renderRequest(box, id); }
+        }, function () { /* keep waiting; a blip should not end it */ });
+      }, 4000);
+    }, function (err) { button.disabled = false; handle(err, button.parentNode); });
   }
 
   function renderUser(box, uid) {
