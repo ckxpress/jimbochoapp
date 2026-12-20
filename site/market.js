@@ -382,7 +382,7 @@
               esc(u.payout ? u.payout.fps_id : '') + '"></label>' +
               '<label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名" value="' +
               esc(u.payout ? u.payout.name : '') + '"></label>' +
-              '<p class="mk-faint">買家經 Jimbocho 以 FPS 付款，確認收書後，我們轉賬到這個 FPS。只有管理員看得到。</p>'
+              '<p class="mk-faint">買家經義守書店以 FPS 付款，確認收書後，我們轉賬到這個 FPS。只有管理員看得到。</p>'
             : '') +
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
           '<h2 class="section-title">我上架的書（' + copies.length + '）</h2>' +
@@ -550,7 +550,7 @@
       var guide = {
         asked: q.role === 'seller' ? '接受後，這本書會為對方預留，雙方可以看到對方的電話。' : '等待對方回覆。',
         accepted: waitingPay
-          ? (q.role === 'buyer' ? '請經 Jimbocho 以 FPS 付款。付款後賣家會寄出，你確認收到後款項才轉給賣家。' : '等待買家經 Jimbocho 付款，付款後這裏會通知你寄出。')
+          ? (q.role === 'buyer' ? '請經義守書店以 FPS 付款。付款後賣家會寄出，你確認收到後款項才轉給賣家。' : '等待買家經義守書店付款，付款後這裏會通知你寄出。')
           : q.pay_online
             ? (q.role === 'seller' ? '買家已付款。請寄出或交收，然後按「已寄出」。' : '已付款。收到書後按「已收到」，款項才會轉給賣家。')
             : '請在訊息中約定付款（FPS、PayMe 或面交付款）及寄送方式。' + (q.role === 'seller' ? '寄出或交收後按「已寄出」。' : '收到書後按「已收到」。'),
@@ -637,7 +637,7 @@
       var img = qr.createDataURL(6, 16);
       host.innerHTML = '<div class="mk-qr"><img alt="FPS 付款二維碼" width="240" height="240" src="' + img + '">' +
         '<p><strong>HK$' + esc(d.payment.amount) + '</strong> · 用銀行或電子錢包 app 掃描（轉數快 FPS）</p>' +
-        '<p class="mk-faint">10 分鐘內有效。用同一部手機付款：<a download="jimbocho-fps.gif" href="' + img + '">儲存二維碼</a>，再在銀行 app 從相簿掃描。</p>' +
+        '<p class="mk-faint">10 分鐘內有效。用同一部手機付款：<a download="yishou-fps.gif" href="' + img + '">儲存二維碼</a>，再在銀行 app 從相簿掃描。</p>' +
         '<p class="mk-faint mk-pay-status">等待付款…</p></div>';
       host.scrollIntoView && host.scrollIntoView({ behavior: 'smooth', block: 'center' });
       var started = Date.now();
@@ -861,8 +861,8 @@
       id: 'community',
       title: '書友新增',
       shortTitle: '書友新增',
-      description: '由書友在神保町新增、目錄中原本沒有的書。',
-      provider: '神保町書友',
+      description: '由書友在義守書店新增、目錄中原本沒有的書。',
+      provider: '義守書店書友',
       region: '',
       sources: [],
     },

@@ -1,4 +1,4 @@
-# 神保町 justbooks.store
+# 義守書店 justbooks.store
 #
 # Everything here is public book metadata and meant to be found.
 #
