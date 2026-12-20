@@ -130,6 +130,12 @@ a {
   display: block;
   flex: 0 0 auto;
 }
+/* The logo is black with a white 義; on a dark page it reads as a hole, so
+   it flips to white with a black 義. Pure black and white, so invert is exact. */
+:root[data-theme='dark'] .brand-mark { filter: invert(1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .brand-mark { filter: invert(1); }
+}
 .brand-text {
   display: flex;
   flex-direction: column;
