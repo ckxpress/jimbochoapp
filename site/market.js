@@ -213,6 +213,14 @@
       location.hash = '#/signin';
       return;
     }
+    if (err && /phone number/.test(err.message || '')) {
+      // Accepting or asking for a book needs a phone number for the courier.
+      // Send them to fill it in, and back here afterwards.
+      alert('請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。填好後會帶你回到這裏。');
+      sessionStorage.setItem('market.after', location.hash);
+      location.hash = '#/me';
+      return;
+    }
     var msg = String((err && err.message) || err);
     if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
@@ -222,7 +230,10 @@
       p.className = 'mk-error';
       p.textContent = msg;
       host.prepend(p);
-      setTimeout(function () { p.remove(); }, 8000);
+      // On a phone the top of the box can be a screen away from the button
+      // that was pressed; an error out of sight reads as nothing happening.
+      if (p.scrollIntoView) p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(function () { p.remove(); }, 10000);
     } else {
       alert(msg);
     }
@@ -352,6 +363,11 @@
           }).then(function (d) {
             me = d.user;
             form.querySelector('.mk-status').textContent = '已儲存';
+            var back = sessionStorage.getItem('market.after');
+            if (back && d.user.phone) {
+              sessionStorage.removeItem('market.after');
+              location.hash = back;
+            }
           }, function (err) { handle(err, form); });
         });
         box.querySelectorAll('[data-withdraw]').forEach(function (b) {
@@ -473,7 +489,7 @@
           b.disabled = true;
           call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function () {
             renderRequest(box, id);
-          }, function (err) { b.disabled = false; handle(err, box); });
+          }, function (err) { b.disabled = false; handle(err, b.parentNode); });
         });
       });
       var form = box.querySelector('#mk-msg');
@@ -614,14 +630,7 @@
     if (message === null) return;
     call('POST', '/api/requests', { copy_id: copyId, message: message }).then(function (d) {
       location.hash = '#/request/' + encodeURIComponent(d.request.id);
-    }, function (err) {
-      if (err && /phone number/.test(err.message)) {
-        alert('請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。');
-        location.hash = '#/me';
-        return;
-      }
-      handle(err, host);
-    });
+    }, function (err) { handle(err, host); });
   }
 
   function listForm(host, bookId) {
