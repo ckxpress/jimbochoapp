@@ -68,7 +68,15 @@
   /* ---------------------------------------------------------------- auth */
 
   function session() {
-    try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; }
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { s = null; }
+    // A session from another Firebase project (the site moved from
+    // jimbocho-app to justbooks-store) can never be accepted by the API.
+    if (s && s.project !== CONFIG.projectId) {
+      localStorage.removeItem(STORE);
+      return null;
+    }
+    return s;
   }
 
   function saveSession(s) {
@@ -136,6 +144,7 @@
     return identity('accounts:signInWithEmailLink', { email: email, oobCode: code }).then(function (d) {
       localStorage.removeItem(PENDING);
       saveSession({
+        project: CONFIG.projectId,
         email: d.email,
         idToken: d.idToken,
         refreshToken: d.refreshToken,
@@ -213,6 +222,10 @@
      sends them to sign in and back again. */
   function handle(err, host) {
     if (err && (err.status === 401 || err.message === 'signed-out')) {
+      // The API refused the token: forget it, or the sign-in page (which
+      // sends a signed-in reader to their account) and the account page
+      // would bounce between each other for ever.
+      if (err.status === 401) saveSession(null);
       sessionStorage.setItem('market.after', location.hash);
       location.hash = '#/signin';
       return;
@@ -241,6 +254,13 @@
       var p = document.createElement('p');
       p.className = 'mk-error';
       p.textContent = msg;
+      // A page that never loaded keeps its error; a placeholder alone after
+      // the message fades reads as a page still loading.
+      if (/^\s*載入中…\s*$/.test(host.textContent)) {
+        host.innerHTML = '';
+        host.appendChild(p);
+        return;
+      }
       host.prepend(p);
       // On a phone the top of the box can be a screen away from the button
       // that was pressed; an error out of sight reads as nothing happening.
