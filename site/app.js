@@ -4164,6 +4164,11 @@
         frag.appendChild(el2);
       });
       grid.appendChild(frag);
+    }).catch(function (err) {
+      // Most often the catalogue file refusing this address (R2 CORS), which
+      // used to leave an empty grid under a count that said 5.
+      grid.outerHTML = '<p class="shelf-empty">書架上的書暫時載入不到（' + esc(err && err.message || String(err)) +
+        '）。書架本身沒有遺失，稍後再試。</p>';
     });
 
     if (mine) wireShelfActions(ids);
