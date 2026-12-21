@@ -132,7 +132,9 @@ if [ -f "$DEST/sw.js" ]; then
   echo "service worker cache → jimbocho-$STAMP"
 fi
 
-# Version the page's own scripts and stylesheet with the same stamp.
+# Version the page's own scripts, stylesheet and icons with the same stamp.
+# (Icons too: browsers keep a favicon for weeks and refetch it only when its
+# URL changes.)
 #
 # justbooks.store sits behind Cloudflare, which caches .js and .css at the
 # edge (HTML it does not), and GitHub Pages' own CDN can hand Cloudflare the
@@ -143,7 +145,7 @@ fi
 for page in "$DEST/index.html" "$DEST/diagnose.html"; do
   [ -f "$page" ] || continue
   TMP="$page.stamping"
-  sed -E "s#(src|href)=\"([A-Za-z0-9_./-]+\.(js|css))\"#\1=\"\2?v=$STAMP\"#g" "$page" > "$TMP"
+  sed -E "s#(src|href)=\"([A-Za-z0-9_./-]+\.(js|css|png|svg))\"#\1=\"\2?v=$STAMP\"#g" "$page" > "$TMP"
   mv "$TMP" "$page"
 done
 grep -q "app.js?v=$STAMP" "$DEST/index.html" || { echo "✗ could not version the scripts in index.html" >&2; exit 1; }
