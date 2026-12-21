@@ -24,7 +24,7 @@ import { handleMarket } from './market.js';
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-21';
+const VERSION = '2026-12-21b';
 
 const PAGE_MAX = 60;
 
@@ -200,6 +200,18 @@ export default {
       const meter = newMeter();
       const metered = { ...env, DB: meteredDb(env.DB, meter) };
 
+      // ids=a,b,c: those records and nothing else, for the reader's shelf.
+      // Answered here so the shelf does not depend on the catalogue file.
+      const idsParam = url.searchParams.get('ids');
+      if (idsParam !== null) {
+        const rows = await booksByIds(metered, idsParam.split(',').filter(Boolean).slice(0, IDS_MAX));
+        return json({ rows, total: rows.length, v: VERSION }, 200, {
+          'cache-control': 'public, max-age=300',
+          'x-rows-read': String(meter.rows),
+          'x-d1-queries': String(meter.queries),
+        });
+      }
+
       const where = buildWhere(q, filters);
       if (heldParam === '1') {
         const held = await heldBooks(metered, where, sort, HELD_MAX);
@@ -334,6 +346,21 @@ export async function heldFirstPage(env, where, sort, limit, offset) {
   };
   const more = await page(env, rest, sort, limit - top.length, Math.max(0, offset - held.length));
   return top.concat(more);
+}
+
+export const IDS_MAX = 500;
+
+/** Records by id, in batches under D1's 100-binding limit. Unknown ids are skipped. */
+export async function booksByIds(env, ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const res = await env.DB.prepare(
+      'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + chunk.map(() => '?').join(',') + ')'
+    ).bind(...chunk).all();
+    out.push(...(res.results || []));
+  }
+  return out;
 }
 
 export async function page(env, where, sort, limit, offset) {

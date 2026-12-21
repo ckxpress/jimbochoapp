@@ -1019,8 +1019,23 @@
     record: function (id) {
       return ensureFile().then(function () { return SqliteSource.record(id); });
     },
+    /* The shelf: asked of the API first, so it does not wait on (or fail
+       with) the catalogue file; the file is the fallback. */
     byIds: function (ids) {
-      return ensureFile().then(function () { return SqliteSource.byIds(ids); });
+      if (!ids.length) return Promise.resolve([]);
+      var u = new URL(manifest.api.replace(/\/$/, '') + '/api/search');
+      u.searchParams.set('ids', ids.join(','));
+      return fetch(u.href).then(function (res) {
+        if (!res.ok) throw new Error('search API ' + res.status);
+        return res.json();
+      }).then(function (data) {
+        if (data.error || !Array.isArray(data.rows)) throw new Error(data.error || 'no rows');
+        var got = {};
+        data.rows.forEach(function (r) { got[r.id] = mapSqlRow(r); });
+        return ids.map(function (id) { return got[id]; }).filter(Boolean);
+      }).catch(function () {
+        return ensureFile().then(function () { return SqliteSource.byIds(ids); });
+      });
     },
     siblings: function (isbn, exclude) {
       return ensureFile().then(function () { return SqliteSource.siblings(isbn, exclude); });
@@ -4164,6 +4179,11 @@
         frag.appendChild(el2);
       });
       grid.appendChild(frag);
+    }).catch(function (err) {
+      // Most often the catalogue file refusing this address (R2 CORS), which
+      // used to leave an empty grid under a count that said 5.
+      grid.outerHTML = '<p class="shelf-empty">書架上的書暫時載入不到（' + esc(err && err.message || String(err)) +
+        '）。書架本身沒有遺失，稍後再試。</p>';
     });
 
     if (mine) wireShelfActions(ids);

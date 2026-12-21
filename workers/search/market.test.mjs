@@ -434,6 +434,8 @@ check('suspended account cannot write', r.status === 403, r);
   check('an explicit sort is left alone', ids(r.json)[0] === 'hkpl-2025:a', ids(r.json));
   r = await call('GET', '/api/search?facets=0&held=off&q=' + encodeURIComponent('"香港" AND "小說"'));
   check('held=off is plain relevance', r.json.rows.every((x) => x.holders === undefined), ids(r.json));
+  r = await call('GET', '/api/search?ids=hkpl-2025:b,nope,hkpl-2025:a');
+  check('ids= returns those books only, skipping unknown ids', JSON.stringify(ids(r.json).sort()) === '["hkpl-2025:a","hkpl-2025:b"]', ids(r.json));
 }
 
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
