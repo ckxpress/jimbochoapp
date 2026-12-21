@@ -169,6 +169,9 @@ r = await call('GET', '/api/book?id=' + encodeURIComponent(bookId));
 check('book page reads the community doc', r.status === 200 && r.json.doc.title === '油麻地舊書店' && r.json.doc.contributor.uid === 'seller-a', r);
 
 r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80, delivery: 'both', district: '油尖旺' });
+check('listing needs a phone number, since anyone may buy at once', r.status === 409 && /phone/.test(r.json.error), r);
+await call('PATCH', '/api/me', A, { phone: '+85298765432' });
+r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80, delivery: 'both', district: '油尖旺' });
 check('list a copy', r.status === 200 && r.json.copy.status === 'available', r);
 const copyId = r.json.copy.id;
 
@@ -188,32 +191,31 @@ check('request without a phone number → 409', r.status === 409, r);
 
 await call('PATCH', '/api/me', B, { phone: '9123 4567', district: '沙田' });
 r = await call('POST', '/api/requests', B, { copy_id: copyId, message: '想要！' });
-check('request a copy', r.status === 200 && r.json.request.status === 'asked', r);
+check('buying is direct: the order is placed at once', r.status === 200 && r.json.request.status === 'accepted', r);
 const reqId = r.json.request.id;
+check('buying reserves the copy', db.prepare('SELECT status FROM copies WHERE id = ?').get(copyId).status === 'reserved');
+check('the message goes with the order', db.prepare('SELECT body FROM messages WHERE request_id = ?').get(reqId).body === '想要！');
+
+r = await call('POST', '/api/requests', B, { copy_id: copyId });
+check('buying again returns the same order', r.status === 200 && r.json.existing === true && r.json.request.id === reqId, r);
+
+const C = await token('buyer-c', 'c@example.com');
+await call('PATCH', '/api/me', C, { phone: '6123 4567' });
+r = await call('POST', '/api/requests', C, { copy_id: copyId });
+check('a second buyer cannot buy a sold copy', r.status === 409, r);
 
 r = await call('POST', '/api/requests', A, { copy_id: copyId });
 check('cannot request your own copy', r.status === 400 || r.status === 409, r);
 
-r = await call('POST', '/api/requests/' + reqId + '/accept', B);
-check('buyer cannot accept', r.status === 403, r);
-
 r = await call('POST', '/api/requests/' + reqId + '/accept', A);
-check('seller without phone cannot accept', r.status === 409, r);
-await call('PATCH', '/api/me', A, { phone: '+85298765432' });
+check('nothing to accept any more', r.status === 409, r);
 
 r = await call('GET', '/api/requests/' + reqId, B);
-check('phone hidden before acceptance', r.json.request.seller.phone === undefined || r.json.request.seller.phone === '', r.json.request.seller);
-
-r = await call('POST', '/api/requests/' + reqId + '/accept', A);
-check('seller accepts', r.status === 200 && r.json.request.status === 'accepted', r);
-check('accepting reserves the copy', db.prepare('SELECT status FROM copies WHERE id = ?').get(copyId).status === 'reserved');
-
-r = await call('GET', '/api/requests/' + reqId, B);
-check('buyer now sees the seller phone', r.json.request.seller.phone === '+85298765432', r.json.request.seller);
+check('buyer sees the seller phone', r.json.request.seller.phone === '+85298765432', r.json.request.seller);
 check('buyer never sees the seller email', !JSON.stringify(r.json).includes('a@example.com'));
 
 r = await call('PATCH', '/api/copies/' + copyId, A, { price: 1 });
-check('reserved copy cannot be edited', r.status === 409, r);
+check('an ordered copy cannot be edited', r.status === 409, r);
 
 r = await call('POST', '/api/requests/' + reqId + '/messages', B, { body: '順豐到付，謝謝' });
 check('message the seller', r.status === 200, r);
@@ -270,15 +272,12 @@ check('payments off without Airwallex keys', r.json.payments === false, r.json);
 Object.assign(env, { AIRWALLEX_CLIENT_ID: 'cid', AIRWALLEX_API_KEY: 'key', AIRWALLEX_WEBHOOK_SECRET: 'whsec', AIRWALLEX_BASE: 'https://aw.test', PLATFORM_FEE_PERCENT: '10' });
 
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price: 60, delivery: 'post' });
-const paidCopy = r.json.copy.id;
-r = await call('POST', '/api/requests', B, { copy_id: paidCopy });
-const payReq = r.json.request.id;
-
-r = await call('POST', '/api/requests/' + payReq + '/pay', B);
-check('cannot pay before the seller accepts', r.status === 409, r);
-
-r = await call('POST', '/api/requests/' + payReq + '/accept', A);
-check('seller without an FPS ID cannot accept a priced copy', r.status === 409 && /FPS ID/.test(r.json.error), r);
+check('a priced copy cannot be listed without an FPS ID', r.status === 409 && /FPS ID/.test(r.json.error), r);
+r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 0 });
+check('a free copy can', r.status === 200, r);
+const freeEarly = r.json.copy.id;
+r = await call('PATCH', '/api/copies/' + freeEarly, A, { price: 20 });
+check('nor priced later without one', r.status === 409 && /FPS ID/.test(r.json.error), r);
 
 r = await call('PATCH', '/api/me', A, { payout_fps: 'not an id', payout_name: 'Chan Tai Man' });
 check('bad FPS ID → 400', r.status === 400, r);
@@ -287,8 +286,12 @@ check('seller saves an FPS ID', r.status === 200 && r.json.user.payout.fps_id ==
 r = await call('GET', '/api/users/seller-a');
 check('the FPS ID is not public', !JSON.stringify(r.json).includes('98765432'), r.json);
 
-r = await call('POST', '/api/requests/' + payReq + '/accept', A);
-check('then accepts', r.status === 200 && r.json.request.pay_online === true && r.json.request.payment === null, r);
+r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price: 60, delivery: 'post' });
+const paidCopy = r.json.copy.id;
+r = await call('POST', '/api/requests', B, { copy_id: paidCopy });
+const payReq = r.json.request.id;
+r = await call('GET', '/api/requests/' + payReq, B);
+check('then a buyer orders it, to pay online', r.status === 200 && r.json.request.status === 'accepted' && r.json.request.pay_online === true && r.json.request.payment === null, r);
 
 r = await call('POST', '/api/requests/' + payReq + '/posted', A);
 check('cannot post before the buyer pays', r.status === 409 && /waiting/.test(r.json.error), r);
@@ -360,7 +363,6 @@ async function paidSale(price) {
   let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price, delivery: 'post' });
   x = await call('POST', '/api/requests', B, { copy_id: x.json.copy.id });
   const rid = x.json.request.id;
-  await call('POST', '/api/requests/' + rid + '/accept', A);
   await call('POST', '/api/requests/' + rid + '/pay', B);
   const pay = db.prepare('SELECT * FROM payments WHERE request_id = ?').get(rid);
   aw.intents[pay.intent_id].status = 'SUCCEEDED';
@@ -400,27 +402,79 @@ r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'f
 const c2 = r.json.copy.id;
 r = await call('POST', '/api/requests', B, { copy_id: c2 });
 const req2 = r.json.request.id;
-await call('POST', '/api/requests/' + req2 + '/accept', A);
 await call('POST', '/api/requests/' + req2 + '/pay', B);
 const int2 = db.prepare('SELECT intent_id FROM payments WHERE request_id = ?').get(req2).intent_id;
 aw.intents[int2].status = 'SUCCEEDED';
 r = await call('GET', '/api/requests/' + req2 + '/pay', B);
 check('polling finds the payment without a webhook', r.json.payment.status === 'paid', r.json);
-r = await call('POST', '/api/requests/' + req2 + '/cancel', A);
+r = await call('POST', '/api/requests/' + req2 + '/cancel', B);
 check('cancel after paying', r.status === 200, r);
 check('the buyer is owed a refund', db.prepare('SELECT status FROM payments WHERE request_id = ?').get(req2).status === 'refund_due');
 r = await call('GET', '/api/admin/payouts', K);
 check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payouts[0].status === 'refund_due', r.json);
 
+// The seller no longer has the book: the order is cancelled, the copy unlisted.
+{
+  const { rid } = await paidSale(40); // paid and already posted
+  let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 35, delivery: 'post' });
+  const gc = x.json.copy.id;
+  x = await call('POST', '/api/requests', B, { copy_id: gc });
+  const gr = x.json.request.id;
+  await call('POST', '/api/requests/' + gr + '/pay', B);
+  const gp = db.prepare('SELECT * FROM payments WHERE request_id = ?').get(gr);
+  aw.intents[gp.intent_id].status = 'SUCCEEDED';
+  await call('GET', '/api/requests/' + gr + '/pay', B);
+  r = await call('POST', '/api/requests/' + gr + '/gone', B);
+  check('only the seller can say the book is gone', r.status === 403, r);
+  r = await call('POST', '/api/requests/' + gr + '/gone', A);
+  check('seller marks the book gone: order cancelled', r.status === 200 && r.json.request.status === 'cancelled', r);
+  check('the copy leaves the listing', db.prepare('SELECT status FROM copies WHERE id = ?').get(gc).status === 'gone');
+  check('the buyer is owed a refund', db.prepare('SELECT status FROM payments WHERE id = ?').get(gp.id).status === 'refund_due');
+  r = await call('POST', '/api/requests/' + rid + '/gone', A);
+  check('not once the book is on its way', r.status === 409, r);
+
+  // The same from the seller's list of copies.
+  x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 25, delivery: 'post' });
+  const gc2 = x.json.copy.id;
+  x = await call('POST', '/api/requests', B, { copy_id: gc2 });
+  const gr2 = x.json.request.id;
+  r = await call('PATCH', '/api/copies/' + gc2, A, { status: 'gone' });
+  check('withdrawing an ordered copy cancels the order', r.status === 200 &&
+    db.prepare('SELECT status FROM requests WHERE id = ?').get(gr2).status === 'cancelled' &&
+    db.prepare('SELECT status FROM copies WHERE id = ?').get(gc2).status === 'gone', r);
+}
+
+// An unpaid order lapses after 30 minutes and someone else may buy the copy.
+{
+  let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 15, delivery: 'post' });
+  const ec = x.json.copy.id;
+  x = await call('POST', '/api/requests', B, { copy_id: ec });
+  const er = x.json.request.id;
+  r = await call('POST', '/api/requests', C, { copy_id: ec });
+  check('a fresh unpaid order still holds the copy', r.status === 409, r);
+  db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').run(new Date(Date.now() - 31 * 60000).toISOString(), er);
+  r = await call('POST', '/api/requests', C, { copy_id: ec });
+  check('after 30 minutes unpaid, another buyer gets it', r.status === 200 && r.json.request.status === 'accepted', r);
+  check('the lapsed order is cancelled, with a note', db.prepare('SELECT status FROM requests WHERE id = ?').get(er).status === 'cancelled' &&
+    /自動取消/.test(db.prepare("SELECT body FROM messages WHERE request_id = ? AND sender_uid = 'system'").get(er).body));
+}
+
 // Free copies never involve payment.
+await call('PATCH', '/api/me', A, { payout_fps: '' });
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 0 });
 r = await call('POST', '/api/requests', B, { copy_id: r.json.copy.id });
 const req3 = r.json.request.id;
-await call('PATCH', '/api/me', A, { payout_fps: '' });
-r = await call('POST', '/api/requests/' + req3 + '/accept', A);
+r = await call('GET', '/api/requests/' + req3, B);
 check('a free copy needs no FPS ID', r.status === 200 && r.json.request.pay_online === false, r);
 r = await call('POST', '/api/requests/' + req3 + '/posted', A);
 check('and can be posted at once', r.status === 200, r);
+
+// A priced copy listed before the seller removed their FPS ID cannot be bought.
+r = await call('POST', '/api/requests', C, { copy_id: freeEarly });
+check('a free copy still can', r.status === 200, r);
+db.prepare("INSERT INTO copies (id, book_id, uid, price, currency, delivery, status, created_at, updated_at) VALUES ('old-priced', 'hkpl-2025:1', 'seller-a', 50, 'HKD', 'post', 'available', '2026-01-01', '2026-01-01')").run();
+r = await call('POST', '/api/requests', C, { copy_id: 'old-priced' });
+check('a seller who cannot be paid cannot take orders', r.status === 409 && /cannot take orders/.test(r.json.error), r);
 
 r = await call('POST', '/api/admin/hide', A, { kind: 'book', id: bookId });
 check('non-admin cannot hide', r.status === 403, r);

@@ -431,6 +431,7 @@ async function getBook(ctx) {
   } else if (!row) {
     throw new HttpError(404, 'no such book');
   }
+  await expireUnpaid(env, id);
   const copies = await copiesFor(env, id);
   const wanted = await env.DB.prepare('SELECT COUNT(*) AS n FROM wants WHERE book_id = ?').bind(id).first('n');
   return { book: row, doc, copies, wanted: wanted || 0 };
@@ -508,6 +509,7 @@ async function addCopy(ctx, input) {
   const book = await env.DB.prepare('SELECT id FROM books WHERE id = ?').bind(bookId).first();
   if (!book) throw new HttpError(404, 'no such book in the catalogue');
   const f = copyFields(input, null);
+  await mustTakeOrders(env, user, f.price);
   const id = newId();
   const at = nowIso();
   const district = f.district || user.district || '';
@@ -531,9 +533,16 @@ async function patchCopy(ctx, id, input) {
   const { env, user } = ctx;
   const c = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(id).first();
   if (!c || c.uid !== user.uid) throw new HttpError(404, 'no such copy of yours');
-  if (c.status === 'reserved') throw new HttpError(409, 'this copy is reserved; cancel the request first');
   if (c.status === 'hidden') throw new HttpError(409, 'this copy was hidden by a moderator');
+  if (c.status === 'reserved') {
+    // Sold but not yet sent: the only change left is "the book is gone",
+    // which cancels the order and takes the copy off the shelf.
+    if (input.status !== 'gone') throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
+    await copyGone(ctx, c);
+    return { copy: publicCopy({ ...c, status: 'gone' }) };
+  }
   const f = copyFields(input, c);
+  if ('price' in f && f.price > 0) await mustTakeOrders(env, user, f.price);
   if ('status' in input) {
     if (!['available', 'gone'].includes(input.status)) throw new HttpError(400, 'status is available or gone');
     f.status = input.status;
@@ -552,6 +561,73 @@ async function patchCopy(ctx, id, input) {
   }
   await write(ctx, 'copy.update', 'copy:' + id, pick(c, keys), f, statements);
   return { copy: publicCopy({ ...c, ...f }) };
+}
+
+/**
+ * Listing a copy means anyone may buy it on the spot, so the seller must be
+ * reachable (a phone for the courier) and, for a priced copy paid through
+ * the site, payable (an FPS ID).
+ */
+async function mustTakeOrders(env, seller, price) {
+  if (!seller.phone) throw new HttpError(409, 'add a phone number to your profile first, so the courier can reach you');
+  if (paymentsEnabled(env) && price > 0) {
+    const payout = await env.DB.prepare('SELECT 1 FROM payout_accounts WHERE uid = ?').bind(seller.uid).first();
+    if (!payout) throw new HttpError(409, 'add an FPS ID to your profile first, so you can be paid');
+  }
+}
+
+/**
+ * The seller no longer has the book: the copy leaves the listing, its open
+ * order is cancelled and anyone still asking is told no. Money already paid
+ * goes on the admin's list to refund. Refused once the book is on its way.
+ */
+async function copyGone(ctx, c) {
+  const { env } = ctx;
+  const sent = await env.DB.prepare("SELECT id FROM requests WHERE copy_id = ? AND status IN ('posted', 'received')")
+    .bind(c.id).first();
+  if (sent) throw new HttpError(409, 'this copy has already been sent');
+  const at = nowIso();
+  // Order matters: the payments look for the order while it is still open.
+  await write(ctx, 'copy.gone', 'copy:' + c.id, { status: c.status }, { status: 'gone' }, [
+    env.DB.prepare(
+      "UPDATE payments SET status = 'refund_due', updated_at = ? WHERE status = 'paid' AND request_id IN" +
+      " (SELECT id FROM requests WHERE copy_id = ? AND status = 'accepted')"
+    ).bind(at, c.id),
+    env.DB.prepare("UPDATE requests SET status = 'cancelled', updated_at = ? WHERE copy_id = ? AND status = 'accepted'").bind(at, c.id),
+    env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'").bind(at, c.id),
+    env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ? AND status IN ('available', 'reserved')").bind(at, c.id),
+  ]);
+}
+
+/** An order for a priced copy that is not paid within this long lapses. */
+const UNPAID_MINUTES = 30;
+
+/**
+ * Frees copies held by unpaid orders that have lapsed. Run lazily, when
+ * someone looks at the book or tries to buy it, so no timer is needed. A
+ * payment that lands after this is owed back (see markPaid).
+ */
+async function expireUnpaid(env, bookId) {
+  if (!paymentsEnabled(env)) return;
+  const cutoff = new Date(Date.now() - UNPAID_MINUTES * 60000).toISOString();
+  const res = await env.DB.prepare(
+    'SELECT r.id, r.copy_id FROM requests r JOIN copies c ON c.id = r.copy_id LEFT JOIN payments p ON p.request_id = r.id' +
+    " WHERE r.book_id = ? AND r.status = 'accepted' AND c.status = 'reserved' AND c.price > 0 AND r.updated_at < ?" +
+    " AND (p.id IS NULL OR p.status = 'pending')"
+  ).bind(bookId, cutoff).all();
+  const at = nowIso();
+  const statements = [];
+  for (const r of res.results || []) {
+    statements.push(
+      env.DB.prepare("UPDATE requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'accepted'").bind(at, r.id),
+      env.DB.prepare("UPDATE copies SET status = 'available', updated_at = ? WHERE id = ? AND status = 'reserved'").bind(at, r.copy_id),
+      env.DB.prepare('INSERT INTO messages (id, request_id, sender_uid, body, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(newId(), r.id, 'system', '未在 ' + UNPAID_MINUTES + ' 分鐘內付款，訂單已自動取消。', at),
+      env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind('system', 'request.expire', 'request:' + r.id, '{"status":"accepted"}', '{"status":"cancelled"}', at)
+    );
+  }
+  if (statements.length) await env.DB.batch(statements);
 }
 
 async function myCopies(ctx) {
@@ -691,40 +767,70 @@ async function dropShelf(ctx, id) {
 
 const TRANSITIONS = {
   // action: [who may do it, from states, to state]
+  // accept and decline only answer requests made before buying went direct.
   accept: ['seller', ['asked'], 'accepted'],
   decline: ['seller', ['asked'], 'declined'],
   cancel: ['either', ['asked', 'accepted'], 'cancelled'],
+  gone: ['seller', ['asked', 'accepted'], 'cancelled'],
   posted: ['seller', ['accepted'], 'posted'],
   received: ['buyer', ['accepted', 'posted'], 'received'],
 };
 
+/**
+ * Buying is direct: the order is placed and the copy reserved for the buyer
+ * at once, with no answer needed from the seller. A priced copy paid through
+ * the site must be paid within UNPAID_MINUTES or the order lapses.
+ */
 async function addRequest(ctx, input) {
   const { env, user } = ctx;
-  const copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(String(input.copy_id || '')).first();
-  if (!copy || copy.status !== 'available') throw new HttpError(404, 'that copy is not available');
+  const copyId = String(input.copy_id || '');
+  let copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(copyId).first();
+  if (!copy || !['available', 'reserved'].includes(copy.status)) throw new HttpError(404, 'that copy is not available');
   if (copy.uid === user.uid) throw new HttpError(400, 'that copy is yours');
   if (!user.phone) throw new HttpError(409, 'add a phone number to your profile first, so the courier can reach you');
   const open = await env.DB.prepare(
-    "SELECT id FROM requests WHERE copy_id = ? AND buyer_uid = ? AND status IN ('asked', 'accepted', 'posted')"
+    "SELECT id FROM requests WHERE copy_id = ? AND buyer_uid = ? AND status IN ('accepted', 'posted')"
   ).bind(copy.id, user.uid).first();
   if (open) return { request: { id: open.id }, existing: true };
+  if (copy.status === 'reserved') {
+    await expireUnpaid(env, copy.book_id);
+    copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(copyId).first();
+  }
+  if (copy.status !== 'available') throw new HttpError(409, 'someone has just bought this copy');
+  const seller = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(copy.uid).first();
+  if (!seller || seller.status !== 'active') throw new HttpError(404, 'that copy is not available');
+  try {
+    await mustTakeOrders(env, seller, copy.price);
+  } catch (e) {
+    throw new HttpError(409, 'this seller cannot take orders yet');
+  }
 
   const message = String(input.message || '').trim();
   if (message.length > 2000) throw new HttpError(400, 'message is too long');
   const id = newId();
   const at = nowIso();
+  // One batch, so two buyers pressing at once cannot both get the copy:
+  // the order is only written while the copy is still available.
   const statements = [
     env.DB.prepare(
       'INSERT INTO requests (id, copy_id, book_id, buyer_uid, seller_uid, status, created_at, updated_at)' +
-      " VALUES (?, ?, ?, ?, ?, 'asked', ?, ?)"
-    ).bind(id, copy.id, copy.book_id, user.uid, copy.uid, at, at),
+      " SELECT ?, ?, ?, ?, ?, 'accepted', ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'available')"
+    ).bind(id, copy.id, copy.book_id, user.uid, copy.uid, at, at, copy.id),
+    env.DB.prepare("UPDATE copies SET status = 'reserved', updated_at = ? WHERE id = ? AND status = 'available'" +
+      ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)').bind(at, copy.id, id),
+    // Requests left over from before buying went direct are closed.
+    env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND id <> ? AND status = 'asked'" +
+      ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)').bind(at, copy.id, id, id),
   ];
   if (message) {
-    statements.push(env.DB.prepare('INSERT INTO messages (id, request_id, sender_uid, body, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(newId(), id, user.uid, message, at));
+    statements.push(env.DB.prepare('INSERT INTO messages (id, request_id, sender_uid, body, created_at)' +
+      ' SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE id = ?)')
+      .bind(newId(), id, user.uid, message, at, id));
   }
   await write(ctx, 'request.add', 'request:' + id, null, { copy_id: copy.id }, statements);
-  return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: 'asked', created_at: at }, existing: false };
+  const made = await env.DB.prepare('SELECT id FROM requests WHERE id = ?').bind(id).first();
+  if (!made) throw new HttpError(409, 'someone has just bought this copy');
+  return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: 'accepted', created_at: at }, existing: false };
 }
 
 async function loadRequest(ctx, id) {
@@ -744,6 +850,11 @@ async function moveRequest(ctx, id, action) {
   const role = r.buyer_uid === user.uid ? 'buyer' : r.seller_uid === user.uid ? 'seller' : null;
   if (!role || (t[0] !== 'either' && t[0] !== role)) throw new HttpError(403, 'only the ' + t[0] + ' can do that');
   if (!t[1].includes(r.status)) throw new HttpError(409, 'this request is ' + r.status);
+  if (action === 'gone') {
+    const c = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first();
+    await copyGone(ctx, c);
+    return getRequest(ctx, id);
+  }
 
   const at = nowIso();
   // The status guard in the WHERE makes each move happen once even if two
@@ -926,6 +1037,9 @@ async function startPayment(ctx, id) {
       .bind(intent.id, nowIso(), p.id).run();
     p.intent_id = intent.id;
   }
+  // A fresh QR restarts the clock, so the order does not lapse while the
+  // buyer is scanning it.
+  await env.DB.prepare("UPDATE requests SET updated_at = ? WHERE id = ? AND status = 'accepted'").bind(nowIso(), id).run();
   const qr = await fpsQr(env, p.intent_id, newId());
   if (qr.status === 'SUCCEEDED') {
     await markPaid(env, p, nowIso());
