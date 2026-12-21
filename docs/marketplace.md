@@ -114,14 +114,18 @@ Setup:
 
 ## 我的書架 and the ranking
 
-Signed out, the shelf lives only in the browser. Signed in, it is also kept
-in the `shelves` table (`/api/me/shelf`, `/merge`, `PUT`/`DELETE
-/api/me/shelf/:id`), so it follows the reader across devices. The first time a
-device meets an account its shelf is merged in; after that the account copy
-wins, with changes made offline kept in `shelf.pending` until sent.
+The shelf lives in the `shelves` table (`GET /api/me/shelf`, `POST
+/api/me/shelf/merge`, `PUT`/`DELETE /api/me/shelf/:id`) and is read from there
+on each page load; the page keeps it in memory only. Adding a book needs an
+account, so ＋ 我有 sends a signed-out reader to sign in. A shelf left in a
+browser from before (localStorage `shelf.owned`, or carried from jimbocho.app)
+is merged into the account at the next signed-in load and then removed.
+Writes are optimistic and undone with a message if the API refuses them.
+With sign-in not configured (local `npm start` without auth-config), the
+shelf falls back to localStorage.
 
-The default ranking counts, per book, the distinct readers who have it on a
-signed-in shelf or have a copy listed (available or reserved).
+The default ranking counts, per book, the distinct readers who have it on
+their shelf or have a copy listed (available or reserved).
 
 ## Testing
 

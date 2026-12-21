@@ -181,6 +181,8 @@
     saveSession(null);
     me = null;
     location.hash = '#/';
+    // The shelf and anything else held in memory for this account go too.
+    location.reload();
   }
 
   /* ---------------------------------------------------------------- API */
@@ -875,6 +877,7 @@
   window.Market = {
     init: init,
     account: function () { return ENABLED ? account() : null; },
+    enabled: function () { return ENABLED; },
     shelfMerge: shelfMerge,
     shelfGet: shelfGet,
     shelfPut: shelfPut,

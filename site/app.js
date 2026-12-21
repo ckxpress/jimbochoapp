@@ -211,8 +211,8 @@
         return window.Market ? Market.init(manifest).catch(function () {}) : null;
       })
       .then(function () {
-        // Not waited on: the page should not hang on the account's copy.
-        ShelfSync.run();
+        // Not waited on: the page paints, then the ✓ marks arrive.
+        Shelf.load();
       })
       .then(function () {
         el.brandSub.textContent =
@@ -607,22 +607,36 @@
   /**
    * Which books the reader owns.
    *
-   * This lives in the browser, because the site is static files with no
-   * server: there is nothing to authenticate against and nowhere to keep a
-   * profile. That has real consequences the UI is honest about — the shelf is
-   * per-device, and clearing site data loses it, so it can be exported and a
-   * share link carries it to someone else.
+   * The shelf lives on the reader's account, in the database, and is read
+   * from there on every page load; it is kept in memory here and nowhere
+   * else. Adding a book needs an account, because owning it counts toward the
+   * "readers who hold this book" ranking and that needs to know who you are.
    *
-   * Everything above this object goes through its methods, so swapping in a
-   * backed store (accounts, cross-device sync, live public profiles) means
-   * replacing these four functions, not the interface.
+   * localStorage under `key` is only where a shelf from before (kept in the
+   * browser, or carried over from jimbocho.app) waits until its owner signs
+   * in; it is then merged into the account and removed.
+   *
+   * Writes are optimistic: the page shows the change at once, sends it, and
+   * takes it back with a message if the database refuses.
+   *
+   * Without sign-in configured at all (a local `npm start`), the shelf falls
+   * back to the browser, as it used to.
    */
   var Shelf = {
     key: 'shelf.owned',
-    _items: null, // id -> { p: asking price or null, at: when added }
+    _items: {}, // id -> { p: asking price or null, at: when added }
+    loaded: false,
 
-    all: function () {
-      if (Shelf._items) return Shelf._items;
+    remote: function () {
+      return !!(window.Market && Market.enabled && Market.enabled());
+    },
+
+    signedIn: function () {
+      return !!(window.Market && Market.account && Market.account());
+    },
+
+    /* A shelf kept in this browser: legacy, carried over, or sign-in off. */
+    local: function () {
       var items = {};
       try {
         var raw = JSON.parse(localStorage.getItem(Shelf.key) || 'null');
@@ -635,16 +649,27 @@
       } catch (err) {
         items = {};
       }
-      Shelf._items = items;
       return items;
     },
 
+    saveLocal: function (items) {
+      try {
+        localStorage.setItem(Shelf.key, JSON.stringify({ v: 2, items: items }));
+      } catch (err) {
+        alert('無法儲存書架：瀏覽器拒絕寫入本機儲存空間。');
+      }
+    },
+
+    all: function () {
+      return Shelf._items;
+    },
+
     has: function (id) {
-      return Object.prototype.hasOwnProperty.call(Shelf.all(), id);
+      return Object.prototype.hasOwnProperty.call(Shelf._items, id);
     },
 
     get: function (id) {
-      return Shelf.all()[id] || null;
+      return Shelf._items[id] || null;
     },
 
     price: function (id) {
@@ -652,28 +677,67 @@
       return entry && typeof entry.p === 'number' ? entry.p : null;
     },
 
+    /**
+     * True when the reader may change the shelf. Otherwise sends them to
+     * sign in, coming back to where they were, and returns false.
+     */
+    canWrite: function () {
+      if (!Shelf.remote() || Shelf.signedIn()) return true;
+      try { sessionStorage.setItem('market.after', location.hash || '#/'); } catch (e) { /* private mode */ }
+      location.hash = '#/signin';
+      return false;
+    },
+
     add: function (id, price) {
-      Shelf.all()[id] = { p: typeof price === 'number' ? price : null, at: new Date().toISOString() };
-      Shelf.save();
-      ShelfSync.push(id, 'put');
+      if (!Shelf.canWrite()) return false;
+      var entry = { p: typeof price === 'number' ? price : null, at: new Date().toISOString() };
+      Shelf._items[id] = entry;
+      Shelf.changed();
+      Shelf.send(Shelf.remote() ? Market.shelfPut(id, entry.p) : null, function () { delete Shelf._items[id]; });
+      return true;
     },
 
     setPrice: function (id, price) {
       var entry = Shelf.get(id);
-      if (!entry) return;
+      if (!entry || !Shelf.canWrite()) return;
+      var before = entry.p;
       entry.p = typeof price === 'number' ? price : null;
-      Shelf.save();
-      ShelfSync.push(id, 'put');
+      Shelf.changed();
+      Shelf.send(Shelf.remote() ? Market.shelfPut(id, entry.p) : null, function () { entry.p = before; });
     },
 
     remove: function (id) {
-      delete Shelf.all()[id];
-      Shelf.save();
-      ShelfSync.push(id, 'del');
+      var entry = Shelf.get(id);
+      if (!entry || !Shelf.canWrite()) return;
+      delete Shelf._items[id];
+      Shelf.changed();
+      Shelf.send(Shelf.remote() ? Market.shelfDrop(id) : null, function () { Shelf._items[id] = entry; });
+    },
+
+    /* Waits on the database; on refusal undoes the change and says so. */
+    send: function (call, undo) {
+      if (!call) { Shelf.saveLocal(Shelf._items); return; }
+      call.catch(function (err) {
+        undo();
+        Shelf.changed();
+        if (!el.shelf.hidden) renderShelf();
+        alert('書架未能儲存：' + ((err && err.message) || err) + '。請稍後再試。');
+      });
+    },
+
+    changed: function () {
+      updateShelfCount();
+      document.querySelectorAll('button.own').forEach(function (b) {
+        var on = Shelf.has(b.dataset.id);
+        if (on !== b.classList.contains('owned')) {
+          b.classList.toggle('owned', on);
+          paintOwn(b, b.classList.contains('own-icon') ? 'icon' : b.classList.contains('own-long') ? 'long' : 'inline');
+        }
+      });
     },
 
     ids: function () {
-      return Object.keys(Shelf.all());
+      return Object.keys(Shelf._items);
     },
 
     total: function () {
@@ -683,92 +747,34 @@
       }, 0);
     },
 
-    save: function () {
-      try {
-        localStorage.setItem(Shelf.key, JSON.stringify({ v: 2, items: Shelf.all() }));
-      } catch (err) {
-        // Private browsing, or storage full. Say so rather than pretending.
-        alert('無法儲存書架：瀏覽器拒絕寫入本機儲存空間。');
-      }
-      updateShelfCount();
-    },
-
     size: function () {
       return Shelf.ids().length;
     },
-  };
 
-  /**
-   * The shelf on the reader's account, once they sign in, so it follows them
-   * to other devices and counts toward "readers who hold this book".
-   *
-   * The browser copy stays the one the page reads. Each change is sent as it
-   * happens and remembered in `pending` until the API takes it, so a change
-   * made offline is not lost when the account copy is read back. The first
-   * time a device meets an account, everything on it is merged in; after
-   * that the account copy wins, which is how a removal on one device reaches
-   * the others.
-   */
-  var ShelfSync = {
-    pendingKey: 'shelf.pending',
-    syncedKey: 'shelf.account',
-
-    pending: function () {
-      try { return JSON.parse(localStorage.getItem(ShelfSync.pendingKey) || '{}') || {}; } catch (e) { return {}; }
-    },
-
-    setPending: function (p) {
-      try { localStorage.setItem(ShelfSync.pendingKey, JSON.stringify(p)); } catch (e) { /* storage full */ }
-    },
-
-    on: function () {
-      return !!(window.Market && Market.account && Market.account());
-    },
-
-    push: function (id, op) {
-      if (!ShelfSync.on()) return;
-      var p = ShelfSync.pending();
-      p[id] = op;
-      ShelfSync.setPending(p);
-      ShelfSync.send(id, op);
-    },
-
-    send: function (id, op) {
-      var entry = Shelf.get(id);
-      var call = op === 'del' ? Market.shelfDrop(id) : Market.shelfPut(id, entry ? entry.p : null);
-      return call.then(function () {
-        var p = ShelfSync.pending();
-        if (p[id] === op) { delete p[id]; ShelfSync.setPending(p); }
-      }, function () { /* stays pending; retried on the next page load */ });
-    },
-
-    /* Called once per page load, after sign-in has been settled. */
-    run: function () {
-      if (!ShelfSync.on()) return Promise.resolve();
-      var who = Market.account();
-      var first = localStorage.getItem(ShelfSync.syncedKey) !== who;
-      var pend = ShelfSync.pending();
-      var start = first
-        ? Market.shelfMerge(Shelf.all())
-        : Promise.all(Object.keys(pend).map(function (id) { return ShelfSync.send(id, pend[id]); }))
-            .then(function () { return Market.shelfGet(); });
-      return start.then(function (items) {
-        // Whatever is still pending is the browser's word, not the account's.
-        var left = ShelfSync.pending();
-        var mine = Shelf.all();
-        Object.keys(left).forEach(function (id) {
-          if (left[id] === 'del') delete items[id];
-          else if (mine[id]) items[id] = mine[id];
-        });
-        Shelf._items = items;
-        Shelf.save();
-        if (first) {
-          localStorage.setItem(ShelfSync.syncedKey, who);
-          ShelfSync.setPending({});
-        }
+    /**
+     * Reads the shelf from the account, once per page load after sign-in has
+     * been settled. A shelf still waiting in this browser is merged in first
+     * and then removed from the browser.
+     */
+    load: function () {
+      var done = function (items) {
+        Shelf._items = items || {};
+        Shelf.loaded = true;
+        Shelf.changed();
         if (!el.shelf.hidden) renderShelf();
+      };
+      if (!Shelf.remote()) { done(Shelf.local()); return Promise.resolve(); }
+      if (!Shelf.signedIn()) { done({}); return Promise.resolve(); }
+      var waiting = Shelf.local();
+      var start = Object.keys(waiting).length ? Market.shelfMerge(waiting) : Market.shelfGet();
+      return start.then(function (items) {
+        if (Object.keys(waiting).length) {
+          try { localStorage.removeItem(Shelf.key); } catch (e) { /* ignore */ }
+        }
+        done(items);
       }).catch(function (err) {
-        console.warn('shelf sync: ' + (err && err.message));
+        Shelf.loadError = (err && err.message) || String(err);
+        done({});
       });
     },
   };
@@ -794,7 +800,8 @@
       var data = JSON.parse(new TextDecoder().decode(bytes));
       to = typeof data.to === 'string' && data.to.charAt(0) === '#' ? data.to : '';
       var items = data.items || {};
-      var mine = Shelf.all();
+      // Waits in this browser until its owner signs in (Shelf.load).
+      var mine = Shelf.local();
       var added = 0;
       Object.keys(items).forEach(function (id) {
         if (Object.prototype.hasOwnProperty.call(mine, id)) return;
@@ -802,7 +809,7 @@
         mine[id] = { p: typeof e.p === 'number' ? e.p : null, at: typeof e.at === 'string' ? e.at : null };
         added++;
       });
-      if (added) Shelf.save();
+      if (added) Shelf.saveLocal(mine);
     } catch (err) {
       // A damaged link should not stop the page; the old shelf stays where it was.
     }
@@ -2438,18 +2445,15 @@
 
       if (Shelf.has(id)) {
         Shelf.remove(id);
-        b.classList.remove('owned');
-        paintOwn(b, mode);
         if (!el.shelf.hidden) renderShelf();
         return;
       }
 
+      if (!Shelf.canWrite()) return;
       // Adding asks what it should sell for, starting from the catalogue price.
       askPrice({ title: displayTitle(row), original: row.price, currency: row.currency }).then(function (price) {
         if (price === undefined) return; // backed out
-        Shelf.add(id, price);
-        b.classList.add('owned');
-        paintOwn(b, mode);
+        if (!Shelf.add(id, price)) return;
         if (!el.shelf.hidden) renderShelf();
       });
     });
@@ -3841,7 +3845,7 @@
   function take(row) {
     if (!row) return;
     var strip = scan.strips[scan.current];
-    Shelf.add(row.id);
+    if (!Shelf.add(row.id)) return;
     strip.state = 'done';
     strip.book = row;
     advance();
@@ -4209,6 +4213,24 @@
     out.push('<a class="backlink" href="#/">← 返回全部書刊</a>');
     out.push('<h1>' + (mine ? '我的書架' : '分享的書架') + '</h1>');
 
+    // Mine lives on the account: say so rather than show an empty shelf.
+    var notYet = !mine ? '' :
+      Shelf.remote() && !Shelf.signedIn()
+        ? '<p class="shelf-empty">書架儲存在你的帳戶。<a href="#/signin">登入</a>後就會看到你的書，換部裝置也一樣。' +
+          (Shelf.size() || Object.keys(Shelf.local()).length ? '這部裝置上原有的書會在登入後併入帳戶。' : '') + '</p>'
+        : !Shelf.loaded ? '<p class="shelf-empty">載入中…</p>'
+        : Shelf.loadError ? '<p class="shelf-empty">書架暫時載入不到（' + escapeHtml(Shelf.loadError) + '），稍後再試。</p>'
+        : '';
+    if (notYet) {
+      if (Shelf.remote() && !Shelf.signedIn()) {
+        try { sessionStorage.setItem('market.after', '#/shelf'); } catch (e) { /* private mode */ }
+      }
+      out.push(notYet + '</div>');
+      el.shelf.innerHTML = out.join('');
+      document.title = '我的書架 — 義守書店';
+      return;
+    }
+
     if (!ids.length) {
       out.push(
         mine
@@ -4237,9 +4259,9 @@
           '<button class="btn" id="shelf-export">匯出 JSON</button>' +
           '<label class="btn" for="shelf-import">匯入 JSON<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '</div>' +
-          (ShelfSync.on()
-            ? '<p class="shelf-note">書架已儲存到你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。</p>'
-            : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中，並未上載。<a href="#/signin">登入</a>後書架會儲存到帳戶，並計入「有多少書友擁有」的排名。</p>')
+          (Shelf.remote()
+            ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。</p>'
+            : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
       );
     } else {
       out.push('<p class="shelf-note">這是別人分享的書架，內容來自連結本身。</p>');
