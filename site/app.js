@@ -211,6 +211,10 @@
         return window.Market ? Market.init(manifest).catch(function () {}) : null;
       })
       .then(function () {
+        // Not waited on: the page should not hang on the account's copy.
+        ShelfSync.run();
+      })
+      .then(function () {
         el.brandSub.textContent =
           fmt(totalBooks) + ' 筆書目 · ' + manifest.datasets.length + ' 個資料集';
         route();
@@ -651,6 +655,7 @@
     add: function (id, price) {
       Shelf.all()[id] = { p: typeof price === 'number' ? price : null, at: new Date().toISOString() };
       Shelf.save();
+      ShelfSync.push(id, 'put');
     },
 
     setPrice: function (id, price) {
@@ -658,11 +663,13 @@
       if (!entry) return;
       entry.p = typeof price === 'number' ? price : null;
       Shelf.save();
+      ShelfSync.push(id, 'put');
     },
 
     remove: function (id) {
       delete Shelf.all()[id];
       Shelf.save();
+      ShelfSync.push(id, 'del');
     },
 
     ids: function () {
@@ -688,6 +695,81 @@
 
     size: function () {
       return Shelf.ids().length;
+    },
+  };
+
+  /**
+   * The shelf on the reader's account, once they sign in, so it follows them
+   * to other devices and counts toward "readers who hold this book".
+   *
+   * The browser copy stays the one the page reads. Each change is sent as it
+   * happens and remembered in `pending` until the API takes it, so a change
+   * made offline is not lost when the account copy is read back. The first
+   * time a device meets an account, everything on it is merged in; after
+   * that the account copy wins, which is how a removal on one device reaches
+   * the others.
+   */
+  var ShelfSync = {
+    pendingKey: 'shelf.pending',
+    syncedKey: 'shelf.account',
+
+    pending: function () {
+      try { return JSON.parse(localStorage.getItem(ShelfSync.pendingKey) || '{}') || {}; } catch (e) { return {}; }
+    },
+
+    setPending: function (p) {
+      try { localStorage.setItem(ShelfSync.pendingKey, JSON.stringify(p)); } catch (e) { /* storage full */ }
+    },
+
+    on: function () {
+      return !!(window.Market && Market.account && Market.account());
+    },
+
+    push: function (id, op) {
+      if (!ShelfSync.on()) return;
+      var p = ShelfSync.pending();
+      p[id] = op;
+      ShelfSync.setPending(p);
+      ShelfSync.send(id, op);
+    },
+
+    send: function (id, op) {
+      var entry = Shelf.get(id);
+      var call = op === 'del' ? Market.shelfDrop(id) : Market.shelfPut(id, entry ? entry.p : null);
+      return call.then(function () {
+        var p = ShelfSync.pending();
+        if (p[id] === op) { delete p[id]; ShelfSync.setPending(p); }
+      }, function () { /* stays pending; retried on the next page load */ });
+    },
+
+    /* Called once per page load, after sign-in has been settled. */
+    run: function () {
+      if (!ShelfSync.on()) return Promise.resolve();
+      var who = Market.account();
+      var first = localStorage.getItem(ShelfSync.syncedKey) !== who;
+      var pend = ShelfSync.pending();
+      var start = first
+        ? Market.shelfMerge(Shelf.all())
+        : Promise.all(Object.keys(pend).map(function (id) { return ShelfSync.send(id, pend[id]); }))
+            .then(function () { return Market.shelfGet(); });
+      return start.then(function (items) {
+        // Whatever is still pending is the browser's word, not the account's.
+        var left = ShelfSync.pending();
+        var mine = Shelf.all();
+        Object.keys(left).forEach(function (id) {
+          if (left[id] === 'del') delete items[id];
+          else if (mine[id]) items[id] = mine[id];
+        });
+        Shelf._items = items;
+        Shelf.save();
+        if (first) {
+          localStorage.setItem(ShelfSync.syncedKey, who);
+          ShelfSync.setPending({});
+        }
+        if (!el.shelf.hidden) renderShelf();
+      }).catch(function (err) {
+        console.warn('shelf sync: ' + (err && err.message));
+      });
     },
   };
 
@@ -4155,7 +4237,9 @@
           '<button class="btn" id="shelf-export">匯出 JSON</button>' +
           '<label class="btn" for="shelf-import">匯入 JSON<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '</div>' +
-          '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中，並未上載。清除瀏覽資料會一併清除書架，建議匯出備份。</p>'
+          (ShelfSync.on()
+            ? '<p class="shelf-note">書架已儲存到你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。</p>'
+            : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中，並未上載。<a href="#/signin">登入</a>後書架會儲存到帳戶，並計入「有多少書友擁有」的排名。</p>')
       );
     } else {
       out.push('<p class="shelf-note">這是別人分享的書架，內容來自連結本身。</p>');

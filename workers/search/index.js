@@ -308,9 +308,13 @@ export function order(sort, hasMatch) {
 /* How many readers hold each book: a copy listed and not yet gone. The
  * copies table is small next to books, so counting it per search is cheap;
  * when it is not, this becomes a table kept up to date on each listing. */
+// Who holds a book: a copy listed and not yet gone, or the book on their
+// signed-in shelf. Each reader counts once per book.
+const HOLDINGS =
+  "SELECT book_id, uid FROM copies WHERE status IN ('available', 'reserved')" +
+  ' UNION SELECT book_id, uid FROM shelves';
 const HELD_CTE =
-  "WITH held AS (SELECT book_id, COUNT(DISTINCT uid) AS n FROM copies" +
-  " WHERE status IN ('available', 'reserved') GROUP BY book_id) ";
+  'WITH held AS (SELECT book_id, COUNT(*) AS n FROM (' + HOLDINGS + ') GROUP BY book_id) ';
 const HELD_MAX = 500;
 
 /** The held books matching a search, most-held first, then the usual order. */
@@ -342,7 +346,7 @@ export async function heldFirstPage(env, where, sort, limit, offset) {
   const rest = {
     ...where,
     sql: (where.sql ? where.sql + ' AND ' : ' WHERE ') +
-      "b.id NOT IN (SELECT book_id FROM copies WHERE status IN ('available', 'reserved'))",
+      'b.id NOT IN (SELECT book_id FROM (' + HOLDINGS + '))',
   };
   const more = await page(env, rest, sort, limit - top.length, Math.max(0, offset - held.length));
   return top.concat(more);

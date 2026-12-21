@@ -112,6 +112,17 @@ Setup:
 4. Re-run the *Deploy API Worker* workflow. Its summary says whether
    payments are on.
 
+## 我的書架 and the ranking
+
+Signed out, the shelf lives only in the browser. Signed in, it is also kept
+in the `shelves` table (`/api/me/shelf`, `/merge`, `PUT`/`DELETE
+/api/me/shelf/:id`), so it follows the reader across devices. The first time a
+device meets an account its shelf is merged in; after that the account copy
+wins, with changes made offline kept in `shelf.pending` until sent.
+
+The default ranking counts, per book, the distinct readers who have it on a
+signed-in shelf or have a copy listed (available or reserved).
+
 ## Testing
 
 ```sh
