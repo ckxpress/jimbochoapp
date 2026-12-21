@@ -937,7 +937,7 @@ async function adminPayouts(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const stale = new Date(Date.now() - 14 * 86400000).toISOString();
   const res = await ctx.env.DB.prepare(
-    'SELECT p.*, r.status AS request_status, r.updated_at AS request_updated, b.title_display AS title,' +
+    'SELECT p.*, r.book_id, r.status AS request_status, r.updated_at AS request_updated, b.title_display AS title,' +
     ' us.name AS seller_name, us.email AS seller_email, ub.name AS buyer_name, ub.email AS buyer_email, ub.phone AS buyer_phone,' +
     ' pa.fps_id AS seller_fps, pa.name AS seller_account_name' +
     ' FROM payments p JOIN requests r ON r.id = p.request_id LEFT JOIN books b ON b.id = r.book_id' +

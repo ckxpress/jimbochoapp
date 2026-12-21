@@ -340,7 +340,7 @@ r = await call('GET', '/api/admin/payouts', A);
 check('non-admin cannot see payouts', r.status === 403, r);
 r = await call('GET', '/api/admin/payouts', K);
 const owed = r.json.payouts && r.json.payouts[0];
-check('admin sees what to pay and where', owed && owed.payout === 54 && owed.seller_fps === '98765432' && owed.seller_account_name === 'CHAN TAI MAN', r.json);
+check('admin sees what to pay and where', owed && owed.payout === 54 && owed.seller_fps === '98765432' && owed.seller_account_name === 'CHAN TAI MAN' && !!owed.book_id, r.json);
 r = await call('POST', '/api/admin/payouts/' + owed.id, K, { done: 'refunded' });
 check('cannot refund a payout that is due', r.status === 409, r);
 r = await call('POST', '/api/admin/payouts/' + owed.id, K, { done: 'paid_out', ref: 'AWX-123' });
