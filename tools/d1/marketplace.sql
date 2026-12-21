@@ -156,3 +156,13 @@ CREATE TABLE IF NOT EXISTS shelves (
   PRIMARY KEY (uid, book_id)
 );
 CREATE INDEX IF NOT EXISTS idx_shelves_book ON shelves(book_id);
+
+-- The latest automatic payout attempt for a payment (AUTO_PAYOUT=1): the
+-- Airwallex transfer it made, or why it could not, for the admin list.
+CREATE TABLE IF NOT EXISTS payout_attempts (
+  payment_id TEXT PRIMARY KEY,
+  transfer_id TEXT,
+  status TEXT,               -- Airwallex's transfer status, or 'error'
+  error TEXT,
+  at TEXT NOT NULL
+);

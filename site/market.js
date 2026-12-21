@@ -495,12 +495,28 @@
           '<div class="mk-faint">' + bookLink(p.book_id || '', p.title) + ' · 付款 HK$' + esc(p.amount) +
           (p.fee ? '，平台費 HK$' + esc(p.fee) : '') + ' · ' + esc(when(p.paid_at)) + '</div>' +
           '<div class="mk-faint">' + where + '</div>' +
+          (p.auto_error ? '<div class="mk-faint">自動轉賬失敗：' + esc(p.auto_error) + '</div>' : '') +
           '<a href="#/request/' + encodeURIComponent(p.request_id) + '">查看交易</a> · ' +
+          (d.auto && p.status === 'payout_due'
+            ? '<button class="linkish" type="button" data-auto="' + esc(p.id) + '">以 Airwallex 轉賬</button> · '
+            : '') +
           '<button class="linkish" type="button" data-settle="' + (refund ? 'refunded' : 'paid_out') + '" data-id="' + esc(p.id) + '">' +
           (refund ? '已退款' : '已轉賬') + '</button>' +
           (p.overdue ? ' · <button class="linkish" type="button" data-settle="refunded" data-id="' + esc(p.id) + '">已退款</button>' : '') +
           '</li>';
       }).join('') + '</ul>';
+      host.querySelectorAll('[data-auto]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          b.textContent = '轉賬中…';
+          call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.auto) + '/auto').then(function () {
+            renderPayouts(host);
+          }, function (err) {
+            alert('自動轉賬失敗：' + err.message);
+            renderPayouts(host);
+          });
+        });
+      });
       host.querySelectorAll('[data-settle]').forEach(function (b) {
         b.addEventListener('click', function () {
           var ref = prompt('轉賬參考編號（可留空）', '');

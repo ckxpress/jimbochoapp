@@ -18,7 +18,7 @@ import {
   buildCommunityRecord, bookRow, searchText, BOOK_COLUMNS,
   COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
 } from './record.js';
-import { paymentsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, PayError } from './pay.js';
+import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
@@ -102,6 +102,7 @@ export async function handleMarket(request, env, respond) {
     else if (path === '/api/admin/hide' && method === 'POST') out = await adminHide(ctx, await body(request));
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
     else if (path === '/api/admin/payouts' && method === 'GET') out = await adminPayouts(ctx);
+    else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && seg[3] === 'auto' && method === 'POST') out = await retryPayout(ctx, seg[2]);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && method === 'POST') out = await settlePayment(ctx, seg[2], await body(request));
     else if (path === '/api/me' && method === 'POST') out = await getMe(ctx);
     else throw new HttpError(404, 'not found');
@@ -737,6 +738,11 @@ async function moveRequest(ctx, id, action) {
     }
   }
   await write(ctx, 'request.' + action, 'request:' + id, { status: r.status }, { status: t[2] }, statements);
+  // The book has arrived: pay the seller straight away when that is on.
+  // A failure leaves it owed, with the reason, on the admin's list.
+  if (action === 'received' && payment && payment.status === 'paid' && payoutsEnabled(env)) {
+    await autoPayout(env, payment.id);
+  }
   return getRequest(ctx, id);
 }
 
@@ -939,8 +945,9 @@ async function adminPayouts(ctx) {
   const res = await ctx.env.DB.prepare(
     'SELECT p.*, r.book_id, r.status AS request_status, r.updated_at AS request_updated, b.title_display AS title,' +
     ' us.name AS seller_name, us.email AS seller_email, ub.name AS buyer_name, ub.email AS buyer_email, ub.phone AS buyer_phone,' +
-    ' pa.fps_id AS seller_fps, pa.name AS seller_account_name' +
+    ' pa.fps_id AS seller_fps, pa.name AS seller_account_name, pt.error AS auto_error, pt.at AS auto_at' +
     ' FROM payments p JOIN requests r ON r.id = p.request_id LEFT JOIN books b ON b.id = r.book_id' +
+    ' LEFT JOIN payout_attempts pt ON pt.payment_id = p.id' +
     ' LEFT JOIN users us ON us.uid = p.seller_uid LEFT JOIN users ub ON ub.uid = p.buyer_uid' +
     ' LEFT JOIN payout_accounts pa ON pa.uid = p.seller_uid' +
     " WHERE p.status IN ('payout_due', 'refund_due')" +
@@ -948,6 +955,7 @@ async function adminPayouts(ctx) {
     ' ORDER BY p.updated_at LIMIT 200'
   ).bind(stale).all();
   return {
+    auto: payoutsEnabled(ctx.env),
     payouts: (res.results || []).map((p) => ({
       ...p, payout: Math.round((p.amount - p.fee) * 100) / 100, overdue: p.status === 'paid',
     })),
@@ -955,6 +963,55 @@ async function adminPayouts(ctx) {
 }
 
 /** The admin made the transfer (or refund) and records it. */
+/**
+ * Pays what a payment owes the seller (amount less the fee) to their FPS
+ * through an Airwallex transfer, and marks it paid out. Never throws: the
+ * outcome is kept in payout_attempts, and a payment that could not be paid
+ * stays payout_due for the admin.
+ */
+export async function autoPayout(env, paymentId) {
+  const at = nowIso();
+  const note = (transferId, status, error) => env.DB.prepare(
+    'INSERT INTO payout_attempts (payment_id, transfer_id, status, error, at) VALUES (?, ?, ?, ?, ?)' +
+    ' ON CONFLICT(payment_id) DO UPDATE SET transfer_id = excluded.transfer_id, status = excluded.status,' +
+    ' error = excluded.error, at = excluded.at'
+  ).bind(paymentId, transferId, status, error, at);
+  try {
+    const p = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first();
+    if (!p || p.status !== 'payout_due') return { ok: false, error: 'not owed' };
+    const pa = await env.DB.prepare('SELECT fps_id, name FROM payout_accounts WHERE uid = ?').bind(p.seller_uid).first();
+    if (!pa) throw new PayError('the seller has no FPS ID', 409);
+    const amount = Math.round((p.amount - (p.fee || 0)) * 100) / 100;
+    if (amount <= 0) throw new PayError('nothing to pay after the fee', 409);
+    const t = await createFpsTransfer(env, {
+      requestId: 'payout-' + p.id,
+      amount,
+      fpsId: pa.fps_id,
+      name: pa.name,
+      reference: 'justbooks ' + p.request_id,
+    });
+    await env.DB.batch([
+      env.DB.prepare("UPDATE payments SET status = 'paid_out', settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = 'payout_due'")
+        .bind(at, 'airwallex:' + (t.id || ''), at, p.id),
+      note(t.id || null, t.status || null, null),
+    ]);
+    return { ok: true, transfer: t.id, status: t.status };
+  } catch (err) {
+    const msg = String((err && err.message) || err).slice(0, 300);
+    console.error('auto payout', paymentId, msg);
+    await note(null, 'error', msg).run().catch(() => {});
+    return { ok: false, error: msg };
+  }
+}
+
+async function retryPayout(ctx, id) {
+  if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
+  if (!payoutsEnabled(ctx.env)) throw new HttpError(503, 'automatic payouts are off');
+  const out = await autoPayout(ctx.env, id);
+  if (!out.ok) throw new HttpError(502, out.error);
+  return out;
+}
+
 async function settlePayment(ctx, id, input) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const { env } = ctx;

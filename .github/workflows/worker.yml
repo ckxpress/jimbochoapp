@@ -72,6 +72,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
           ADMIN_UIDS: ${{ vars.ADMIN_UIDS }}
           PLATFORM_FEE_PERCENT: ${{ vars.PLATFORM_FEE_PERCENT }}
+          AUTO_PAYOUT: ${{ vars.AUTO_PAYOUT }}
           AIRWALLEX_BASE: ${{ vars.AIRWALLEX_BASE }}
           AIRWALLEX_CLIENT_ID: ${{ secrets.AIRWALLEX_CLIENT_ID }}
           AIRWALLEX_API_KEY: ${{ secrets.AIRWALLEX_API_KEY }}
@@ -89,6 +90,7 @@ jobs:
             --var "FIREBASE_PROJECT_ID:${FIREBASE_PROJECT_ID}" \
             --var "ADMIN_UIDS:${ADMIN_UIDS}" \
             --var "PLATFORM_FEE_PERCENT:${PLATFORM_FEE_PERCENT:-0}" \
+            --var "AUTO_PAYOUT:${AUTO_PAYOUT:-0}" \
             --var "AIRWALLEX_BASE:${AIRWALLEX_BASE:-https://api.airwallex.com}" | tee /tmp/deploy.txt
           # Secrets survive deploys, so this only needs to run when they are
           # set here; it replaces the Worker's copies with these.
@@ -102,6 +104,6 @@ jobs:
             echo '```'
             grep -E 'Deployed|Current Version|https://' /tmp/deploy.txt || true
             echo '```'
-            grep -q 'Airwallex secrets' /tmp/deploy.txt && echo "Airwallex secrets updated; FPS payments on (fee ${PLATFORM_FEE_PERCENT:-0}%)." || echo "> No Airwallex secrets: FPS payments are off; buyers and sellers settle between themselves."
+            grep -q 'Airwallex secrets' /tmp/deploy.txt && echo "Airwallex secrets updated; FPS payments on (fee ${PLATFORM_FEE_PERCENT:-0}%; automatic payouts $([ "$AUTO_PAYOUT" = 1 ] && echo on || echo off))." || echo "> No Airwallex secrets: FPS payments are off; buyers and sellers settle between themselves."
             [ -n "$FIREBASE_PROJECT_ID" ] || echo "> No \`FIREBASE_PROJECT_ID\` variable: sign-in is off, marketplace writes answer 503."
           } >> "$GITHUB_STEP_SUMMARY"
