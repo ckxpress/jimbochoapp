@@ -95,8 +95,18 @@ as before: the two people settle between themselves.
    through Airwallex has no API refund, so the admin pays the buyer back the
    same way. Books posted 14 days ago and never confirmed show there too.
 
-Payouts are made by hand for now; Airwallex's transfer API could do them
-once the HKD FPS beneficiary fields are confirmed against the account.
+**Automatic payouts.** With the repository variable `AUTO_PAYOUT` = `1`, the
+buyer's 確認收到 makes the Worker pay the seller straight away: an Airwallex
+transfer (`/api/v1/transfers/create`, LOCAL, FPS) of the amount less the fee,
+from the HKD wallet, to the seller's FPS (`fps_identifier` for a 7 or 9 digit
+ID, `phone_number` +852-nnnnnnnn for a mobile, `email_address`). The transfer's
+request id is `payout-<payment id>`, so a retry cannot pay twice. The payment
+becomes 已轉賬 with `settled_ref` `airwallex:<transfer id>`. If Airwallex
+refuses (not enough balance — FPS takings settle T+1 —, a key without
+transfer access, a bad FPS ID), the payment stays on the admin list with the
+reason and a 以 Airwallex 轉賬 button to try again; paying by hand still works.
+The API key then needs Payouts access (create and read transfers) as well as
+Payment Acceptance. Refunds stay manual.
 
 Setup:
 

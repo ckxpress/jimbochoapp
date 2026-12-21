@@ -137,3 +137,59 @@ export async function verifyWebhook(env, headers, rawBody, now) {
   for (let i = 0; i < mac.length; i++) diff |= mac.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
 }
+
+/* ------------------------------------------------------------------ payouts */
+
+/*
+ * Paying the seller from the Airwallex HKD wallet by FPS, once the buyer has
+ * confirmed receipt. Off unless AUTO_PAYOUT is "1", because it needs an API
+ * key that may create transfers, not only accept payments; with it off the
+ * admin pays by hand from the list, as before.
+ *
+ * Docs: https://www.airwallex.com/docs/payouts/payout-network/bank-accounts/hong-kong-sar
+ * FPS takes a proxy instead of an account number: an FPS ID (7-9 digits),
+ * a phone number as +852-nnnnnnnn, or an email address.
+ */
+export function payoutsEnabled(env) {
+  return paymentsEnabled(env) && String(env.AUTO_PAYOUT || '') === '1';
+}
+
+/** The FPS proxy a seller gave, as Airwallex's routing type and value. */
+export function fpsRouting(fpsId) {
+  const v = String(fpsId || '').replace(/[\s\-()]/g, '');
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return { type: 'email_address', value: v };
+  // A Hong Kong mobile: 8 digits, with or without +852 / 852 in front.
+  let m = v.match(/^(?:\+?852)?([4-9]\d{7})$/);
+  if (m) return { type: 'phone_number', value: '+852-' + m[1] };
+  if (/^\d{7}$|^\d{9}$/.test(v)) return { type: 'fps_identifier', value: v };
+  throw new PayError('cannot tell what kind of FPS ID "' + v + '" is', 400);
+}
+
+/**
+ * One FPS transfer. `requestId` makes it idempotent at Airwallex, so a retry
+ * after a timeout cannot pay the seller twice.
+ */
+export function createFpsTransfer(env, { requestId, amount, fpsId, name, reference }) {
+  const route = fpsRouting(fpsId);
+  return aw(env, 'POST', '/api/v1/transfers/create', {
+    request_id: requestId,
+    beneficiary: {
+      entity_type: 'PERSONAL',
+      type: 'BANK_ACCOUNT',
+      bank_details: {
+        account_currency: 'HKD',
+        account_name: name,
+        bank_country_code: 'HK',
+        local_clearing_system: 'FPS',
+        account_routing_type1: route.type,
+        account_routing_value1: route.value,
+      },
+    },
+    transfer_amount: amount,
+    transfer_currency: 'HKD',
+    source_currency: 'HKD',
+    transfer_method: 'LOCAL',
+    reason: 'goods_purchased',
+    reference: String(reference || '').slice(0, 35),
+  });
+}

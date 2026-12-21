@@ -255,6 +255,12 @@ env.__fetch = async (url, init) => {
   }
   m = u.pathname.match(/^\/api\/v1\/pa\/payment_intents\/([^/]+)$/);
   if (m) return Response.json(aw.intents[m[1]]);
+  if (u.pathname === '/api/v1/transfers/create') {
+    aw.transfers = aw.transfers || [];
+    if (aw.failTransfer) return Response.json({ code: 'insufficient_fund', message: 'Insufficient balance' }, { status: 400 });
+    aw.transfers.push(bodyIn);
+    return Response.json({ id: 'tr_' + bodyIn.request_id, status: 'PROCESSING' });
+  }
   throw new Error('unexpected Airwallex call ' + url);
 };
 
@@ -348,6 +354,46 @@ check('admin records the payout', r.status === 200 && db.prepare('SELECT status,
 r = await call('GET', '/api/admin/payouts', K);
 check('and it leaves the list', r.json.payouts.length === 0, r.json);
 
+// Automatic payout once the book arrives (AUTO_PAYOUT=1).
+async function paidSale(price) {
+  let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price, delivery: 'post' });
+  x = await call('POST', '/api/requests', B, { copy_id: x.json.copy.id });
+  const rid = x.json.request.id;
+  await call('POST', '/api/requests/' + rid + '/accept', A);
+  await call('POST', '/api/requests/' + rid + '/pay', B);
+  const pay = db.prepare('SELECT * FROM payments WHERE request_id = ?').get(rid);
+  aw.intents[pay.intent_id].status = 'SUCCEEDED';
+  await call('GET', '/api/requests/' + rid + '/pay', B);
+  await call('POST', '/api/requests/' + rid + '/posted', A);
+  return { rid, pid: pay.id };
+}
+env.AUTO_PAYOUT = '1';
+{
+  const { rid, pid } = await paidSale(50);
+  r = await call('POST', '/api/requests/' + rid + '/received', B);
+  const row = db.prepare('SELECT status, settled_ref FROM payments WHERE id = ?').get(pid);
+  const t = aw.transfers && aw.transfers[aw.transfers.length - 1];
+  check('receipt pays the seller automatically', r.status === 200 && row.status === 'paid_out' && row.settled_ref === 'airwallex:tr_payout-' + pid, row);
+  check('the transfer is the payout, by FPS to the seller', t && t.transfer_amount === 45 && t.transfer_currency === 'HKD' && t.transfer_method === 'LOCAL' &&
+    t.beneficiary.bank_details.local_clearing_system === 'FPS' && t.beneficiary.bank_details.account_routing_type1 === 'phone_number' &&
+    t.beneficiary.bank_details.account_routing_value1 === '+852-98765432' && t.beneficiary.bank_details.account_name === 'CHAN TAI MAN', t);
+}
+{
+  aw.failTransfer = true;
+  const { rid, pid } = await paidSale(20);
+  r = await call('POST', '/api/requests/' + rid + '/received', B);
+  check('a failed payout does not fail the receipt', r.status === 200 && db.prepare('SELECT status FROM payments WHERE id = ?').get(pid).status === 'payout_due', r);
+  r = await call('GET', '/api/admin/payouts', K);
+  const item = r.json.payouts.find((x) => x.id === pid);
+  check('admin sees why it failed', r.json.auto === true && item && /Insufficient/.test(item.auto_error), r.json);
+  aw.failTransfer = false;
+  r = await call('POST', '/api/admin/payouts/' + pid + '/auto', B);
+  check('only an admin can retry', r.status === 403, r);
+  r = await call('POST', '/api/admin/payouts/' + pid + '/auto', K);
+  check('admin retries it', r.status === 200 && db.prepare('SELECT status FROM payments WHERE id = ?').get(pid).status === 'paid_out', r);
+}
+env.AUTO_PAYOUT = '';
+
 // Paid, then cancelled: the buyer is owed a refund.
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'fair', price: 30, delivery: 'meet' });
 const c2 = r.json.copy.id;
@@ -355,7 +401,7 @@ r = await call('POST', '/api/requests', B, { copy_id: c2 });
 const req2 = r.json.request.id;
 await call('POST', '/api/requests/' + req2 + '/accept', A);
 await call('POST', '/api/requests/' + req2 + '/pay', B);
-const int2 = Object.keys(aw.intents).find((k) => k !== intentId);
+const int2 = db.prepare('SELECT intent_id FROM payments WHERE request_id = ?').get(req2).intent_id;
 aw.intents[int2].status = 'SUCCEEDED';
 r = await call('GET', '/api/requests/' + req2 + '/pay', B);
 check('polling finds the payment without a webhook', r.json.payment.status === 'paid', r.json);
