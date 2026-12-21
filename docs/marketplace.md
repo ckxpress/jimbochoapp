@@ -16,16 +16,25 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Sign in with an email link (no password) | 登入 in the menu → `#/signin` |
 | Set a display name, district and phone | `#/me` |
 | Add a book the catalogue lacks, searchable at once | `#/add` |
-| List a copy: price (0 = free), condition, post or meet-up | any book page → 我有這本，上架 |
+| List a copy: price (0 = free), condition, post or meet-up (needs a phone, and a 收款 FPS for a priced copy) | any book page → 我有這本，上架 |
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
-| Ask for a copy, then talk and settle | book page → 我想買 / 索取 → `#/request/<id>` |
+| Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
+| Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
 | Hide a book or copy, suspend an account (admins) | `#/me` → 管理 |
 
-A request goes **asked → accepted → posted → received**, or ends declined or
-cancelled. Accepting reserves the copy and declines anyone else asking for it.
-Only then does each side see the other's phone number, which a Hong Kong
-courier needs. Email addresses are never shown to anyone.
+Buying is direct: there is no seller approval. Pressing 購買 places the
+order (**accepted**) and reserves the copy in one D1 batch, so two buyers
+pressing at once cannot both get it. It then goes **accepted → posted →
+received**, or ends cancelled. Both sides see the other's phone number from
+the start, which a Hong Kong courier needs; email addresses are never shown.
+
+The seller can press **這本書已沒有了** (`POST /api/requests/:id/gone`, or
+`PATCH /api/copies/:id` with status `gone`) until the book is posted: the
+order is cancelled, the copy unlisted, and a paid order goes to 待退款.
+
+Requests made before buying went direct (**asked**) can still be accepted or
+declined; a new order on the same copy declines them.
 
 ## How it fits together
 
@@ -77,8 +86,11 @@ When the Worker has Airwallex keys, a priced copy is paid for through
 Jimbocho by FPS. Free copies, and everything when the keys are absent, work
 as before: the two people settle between themselves.
 
-1. Seller accepts. Selling a priced copy needs a **收款 FPS** (mobile, email
-   or FPS ID, plus the account name) on 我的帳戶; it is shown only to admins.
+1. Listing a priced copy needs a **收款 FPS** (mobile, email or FPS ID, plus
+   the account name) on 我的帳戶; it is shown only to admins. A buyer orders.
+   An order not paid within **30 minutes** lapses: it is cancelled and the
+   copy freed the next time anyone opens the book page or tries to buy it
+   (no timer). Each new QR restarts the 30 minutes.
 2. Buyer taps **以 FPS 付款**. The Worker creates an Airwallex PaymentIntent
    (HKD, the copy's price) and confirms it as an FPS web QR; the page draws
    it (`site/vendor/qrcode.js`, MIT) and offers it as an image for paying

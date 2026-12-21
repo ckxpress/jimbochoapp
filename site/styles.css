@@ -2133,6 +2133,10 @@ a.tag-link:focus-visible {
   justify-self: end;
   background: var(--accent-soft);
 }
+.mk-messages li.mk-system {
+  justify-self: center;
+  background: none;
+}
 @media (max-width: 600px) {
   .mk-form label {
     grid-template-columns: 1fr;

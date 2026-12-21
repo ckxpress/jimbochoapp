@@ -29,7 +29,7 @@
   var CONDITION = { 'new': '全新', 'like-new': '近全新', good: '良好', fair: '尚可', poor: '有瑕疵' };
   var DELIVERY = { post: '郵寄／速遞', meet: '面交', both: '郵寄或面交' };
   var REQUEST_STATUS = {
-    asked: '等待回覆', accepted: '已接受', declined: '已婉拒', cancelled: '已取消', posted: '已寄出', received: '已收到',
+    asked: '等待回覆', accepted: '已落單', declined: '已婉拒', cancelled: '已取消', posted: '已寄出', received: '已收到',
   };
   var PAYMENT_STATUS = {
     pending: '未付款', paid: '已付款', payout_due: '待轉賬給賣家', paid_out: '已轉賬給賣家', refund_due: '待退款', refunded: '已退款',
@@ -253,8 +253,8 @@
       return;
     }
     if (err && /phone number|FPS ID to your profile/.test(err.message || '')) {
-      // Accepting or asking for a book needs a phone number for the courier,
-      // and selling one needs an FPS ID to be paid to. Send them to fill it
+      // Buying or listing a book needs a phone number for the courier, and
+      // listing a priced one needs an FPS ID to be paid to. Send them to fill it
       // in, and back here afterwards.
       alert(/FPS/.test(err.message)
         ? '請先在「我的帳戶」填寫收款 FPS，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
@@ -270,6 +270,10 @@
     else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼、電郵或 FPS 識別碼。';
     else if (/name on the receiving account/.test(msg)) msg = '請填寫收款戶口的名稱。';
     else if (/payment provider/.test(msg)) msg = '付款服務暫時出錯，請稍後再試。';
+    else if (/just bought this copy|not available/.test(msg)) msg = '這本書剛剛被其他書友買了。';
+    else if (/cannot take orders/.test(msg)) msg = '這位賣家暫時未能接單。';
+    else if (/already been sent/.test(msg)) msg = '書已經寄出，不能再標記為沒有了。';
+    else if (/only mark it gone/.test(msg)) msg = '這本書已有人落單，只可以標記為「已沒有了」。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     if (host) {
@@ -474,7 +478,7 @@
   }
 
   function copyRowMine(c) {
-    var status = c.status === 'reserved' ? '<span class="mk-tag">已預留</span>' : c.status === 'hidden' ? '<span class="mk-tag">已被隱藏</span>' : '';
+    var status = c.status === 'reserved' ? '<span class="mk-tag">已有人落單</span>' : c.status === 'hidden' ? '<span class="mk-tag">已被隱藏</span>' : '';
     return '<li>' + bookLink(c.book_id, c.title) + ' ' + status +
       '<div class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · ' +
       esc(DELIVERY[c.delivery] || '') + '</div>' +
@@ -624,7 +628,10 @@
 
   /* What each side can do next, in the order the exchange goes. */
   var NEXT = {
-    seller: { asked: [['accept', '接受', true], ['decline', '婉拒']], accepted: [['posted', '已寄出／已交收', true], ['cancel', '取消']] },
+    seller: {
+      asked: [['accept', '接受', true], ['decline', '婉拒'], ['gone', '這本書已沒有了']],
+      accepted: [['posted', '已寄出／已交收', true], ['gone', '這本書已沒有了']],
+    },
     buyer: { asked: [['cancel', '取消索取']], accepted: [['received', '已收到', true], ['cancel', '取消']], posted: [['received', '已收到', true]] },
   };
 
@@ -647,9 +654,11 @@
       var guide = {
         asked: q.role === 'seller' ? '接受後，這本書會為對方預留，雙方可以看到對方的電話。' : '等待對方回覆。',
         accepted: waitingPay
-          ? (q.role === 'buyer' ? '請經義守書店以 FPS 付款。付款後賣家會寄出，你確認收到後款項才轉給賣家。' : '等待買家經義守書店付款，付款後這裏會通知你寄出。')
+          ? (q.role === 'buyer'
+            ? '請在 30 分鐘內經義守書店以 FPS 付款，否則訂單會自動取消。付款後賣家會寄出，你確認收到後款項才轉給賣家。'
+            : '有書友買了這本書，等待對方付款（30 分鐘內未付款會自動取消）。付款後請寄出。如果書已經沒有了，請按「這本書已沒有了」。')
           : q.pay_online
-            ? (q.role === 'seller' ? '買家已付款。請寄出或交收，然後按「已寄出」。' : '已付款。收到書後按「已收到」，款項才會轉給賣家。')
+            ? (q.role === 'seller' ? '買家已付款。請寄出或交收，然後按「已寄出」。如果書已經沒有了，請按「這本書已沒有了」，款項會退回買家。' : '已付款。收到書後按「已收到」，款項才會轉給賣家。')
             : '請在訊息中約定付款（FPS、PayMe 或面交付款）及寄送方式。' + (q.role === 'seller' ? '寄出或交收後按「已寄出」。' : '收到書後按「已收到」。'),
         posted: q.role === 'buyer' ? '收到書後請按「已收到」。' : '等待對方確認收到。',
         received: '交易完成。',
@@ -657,7 +666,7 @@
       box.innerHTML = '<a class="backlink" href="#/requests">← 全部交易</a>' +
         '<h1>' + bookLink(q.book_id, q.book && q.book.title) + '</h1>' +
         '<p><span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span> ' +
-        (q.role === 'buyer' ? '賣家／送書人：' : '索取者：') + userLink(other) +
+        (q.role === 'buyer' ? (c.price > 0 ? '賣家：' : '賣家／送書人：') : (c.price > 0 ? '買家：' : '索取者：')) + userLink(other) +
         (other && other.phone ? ' · 電話 <a href="tel:' + esc(other.phone) + '">' + esc(other.phone) + '</a>' : '') + '</p>' +
         '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · ' +
         esc(DELIVERY[c.delivery] || '') + (c.district ? ' · ' + esc(c.district) : '') + '</p>' +
@@ -668,6 +677,7 @@
         '<p>' + esc(guide) + '</p><div class="mk-actions">' + actions + '</div><div id="mk-pay"></div>' +
         '<h2 class="section-title">訊息</h2><ul class="mk-messages">' +
         q.messages.map(function (m) {
+          if (m.sender_uid === 'system') return '<li class="mk-system"><span class="mk-faint">' + esc(m.body) + '</span></li>';
           var mine = m.sender_uid !== (other && other.uid);
           return '<li class="' + (mine ? 'mine' : '') + '"><div>' + esc(m.body) + '</div><span class="mk-faint">' + esc(when(m.created_at)) + '</span></li>';
         }).join('') + '</ul>' +
@@ -677,6 +687,8 @@
       box.querySelectorAll('[data-act]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (b.dataset.act === 'pay') { payNow(box, id, b); return; }
+          if (b.dataset.act === 'gone' && !confirm('確定這本書已沒有了？訂單會取消，書會從架上移除' +
+            (paid ? '，已付的款項會退回買家' : '') + '。')) return;
           b.disabled = true;
           call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function () {
             renderRequest(box, id);
@@ -835,10 +847,10 @@
           var own = mine && c.uid === mine;
           return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') +
             ' · ' + esc(DELIVERY[c.delivery] || '') + (c.district ? ' · ' + esc(c.district) : '') +
-            '<div>' + userLink(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已預留</span>' : '') + '</div>' +
+            '<div>' + userLink(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已售出</span>' : '') + '</div>' +
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
-            (c.status === 'available' && !own ? '<button class="btn" type="button" data-ask="' + esc(c.id) + '">' +
-              (Number(c.price) === 0 ? '索取' : '我想買') + '</button>' : '') +
+            (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '" data-price="' + esc(c.price === null || c.price === undefined ? '' : c.price) + '">' +
+              (c.price === null || c.price === undefined ? '我想要' : Number(c.price) === 0 ? '免費索取' : '購買 ' + esc(price(c.price))) + '</button>' : '') +
             (own ? '<span class="mk-faint">（你上架的）</span>' : '') + '</li>';
         }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人上架這本書。你手上有的話，按「我有這本，上架」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
@@ -846,7 +858,7 @@
         '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div><div id="mk-form-host"></div>';
 
       host.querySelectorAll('[data-ask]').forEach(function (b) {
-        b.addEventListener('click', function () { askFor(b.dataset.ask, host); });
+        b.addEventListener('click', function () { askFor(b.dataset.ask, b.dataset.price, host, b); });
       });
       host.querySelector('#mk-want').addEventListener('click', function (e) {
         var b = e.currentTarget;
@@ -871,13 +883,18 @@
     });
   }
 
-  function askFor(copyId, host) {
+  /* Buying is direct: the order is placed at once, then paid on its page. */
+  function askFor(copyId, priceText, host, b) {
     if (!signedIn()) { handle({ status: 401 }); return; }
-    var message = prompt('給對方的訊息（可留空）：', '你好，我想要這本書。');
-    if (message === null) return;
-    call('POST', '/api/requests', { copy_id: copyId, message: message }).then(function (d) {
+    var p = priceText === '' ? null : Number(priceText);
+    var ask = p === null ? '確定要這本書？價錢未定，請之後在訊息中與賣家商討。'
+      : p === 0 ? '確定索取這本免費的書？'
+      : '確定以 ' + price(p) + ' 購買？' + (payOn ? '落單後請在 30 分鐘內以 FPS 付款。' : '');
+    if (!confirm(ask)) return;
+    b.disabled = true;
+    call('POST', '/api/requests', { copy_id: copyId }).then(function (d) {
       location.hash = '#/request/' + encodeURIComponent(d.request.id);
-    }, function (err) { handle(err, host); });
+    }, function (err) { b.disabled = false; handle(err, host); });
   }
 
   function listForm(host, bookId) {
