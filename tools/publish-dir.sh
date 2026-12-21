@@ -132,6 +132,22 @@ if [ -f "$DEST/sw.js" ]; then
   echo "service worker cache → jimbocho-$STAMP"
 fi
 
+# Version the page's own scripts and stylesheet with the same stamp.
+#
+# justbooks.store sits behind Cloudflare, which caches .js and .css at the
+# edge (HTML it does not), and GitHub Pages' own CDN can hand Cloudflare the
+# previous file for a few minutes after a deploy. Either way readers ran the
+# old app.js until someone purged, twice on 21 Dec 2026. A new query string
+# per deploy is a new cache key, so the HTML, which is never cached, always
+# pulls the matching code. The service worker matches with ignoreSearch.
+for page in "$DEST/index.html" "$DEST/diagnose.html"; do
+  [ -f "$page" ] || continue
+  TMP="$page.stamping"
+  sed -E "s#(src|href)=\"([A-Za-z0-9_./-]+\.(js|css))\"#\1=\"\2?v=$STAMP\"#g" "$page" > "$TMP"
+  mv "$TMP" "$page"
+done
+grep -q "app.js?v=$STAMP" "$DEST/index.html" || { echo "✗ could not version the scripts in index.html" >&2; exit 1; }
+
 n=$(find "$DEST" -type f | wc -l | tr -d ' ')
 mb=$(du -sm "$DEST" | cut -f1)
 echo "assembled $DEST — $n files, ${mb} MB"
