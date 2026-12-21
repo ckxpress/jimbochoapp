@@ -434,6 +434,25 @@ check('suspended account cannot write', r.status === 403, r);
   check('an explicit sort is left alone', ids(r.json)[0] === 'hkpl-2025:a', ids(r.json));
   r = await call('GET', '/api/search?facets=0&held=off&q=' + encodeURIComponent('"香港" AND "小說"'));
   check('held=off is plain relevance', r.json.rows.every((x) => x.holders === undefined), ids(r.json));
+  // 我的書架 on the account counts as holding the book.
+  r = await call('POST', '/api/me/shelf/merge', B, { items: { 'hkpl-2025:a': { p: 30, at: '2026-12-01T00:00:00Z' }, 'hkpl-2025:b': {} } });
+  check('shelf merge returns the whole shelf', r.status === 200 && Object.keys(r.json.items).sort().join() === 'hkpl-2025:a,hkpl-2025:b' && r.json.items['hkpl-2025:a'].p === 30, r.json);
+  r = await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:c'), B, { p: 12 });
+  check('shelf put', r.status === 200, r.json);
+  r = await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:a'), B, { p: 'x' });
+  check('shelf put rejects a bad price', r.status === 400, r.json);
+  r = await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:b'), B);
+  r = await call('GET', '/api/me/shelf', B);
+  check('shelf get after put + delete', Object.keys(r.json.items).sort().join() === 'hkpl-2025:a,hkpl-2025:c' && r.json.items['hkpl-2025:c'].p === 12, r.json);
+  r = await call('GET', '/api/me/shelf');
+  check('shelf needs sign-in', r.status === 401, r.status);
+  r = await call('POST', '/api/me/shelf/merge', A, { items: { 'hkpl-2025:a': {} } });
+  check('suspended account cannot write its shelf', r.status === 403, r.status);
+  r = await call('GET', '/api/search?facets=0&held=1&q=' + encodeURIComponent('"香港" AND "小說"'));
+  check('shelf books count as held, once per reader', JSON.stringify(r.json.rows.map((x) => [x.id, x.holders])) === '[["hkpl-2025:c",3],["hkpl-2025:a",1],["hkpl-2025:b",1]]', r.json.rows.map((x) => [x.id, x.holders]));
+  r = await call('GET', '/api/search?facets=0&publisher=' + encodeURIComponent('商務') + '&limit=10');
+  check('browse with shelves: no book twice', new Set(ids(r.json)).size === ids(r.json).length && ids(r.json)[0] === 'hkpl-2025:c', ids(r.json));
+
   r = await call('GET', '/api/search?ids=hkpl-2025:b,nope,hkpl-2025:a');
   check('ids= returns those books only, skipping unknown ids', JSON.stringify(ids(r.json).sort()) === '["hkpl-2025:a","hkpl-2025:b"]', ids(r.json));
 }

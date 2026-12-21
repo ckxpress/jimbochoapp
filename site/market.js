@@ -850,8 +850,35 @@
     return Promise.resolve();
   }
 
+  /* 我的書架 on the account. app.js owns the shelf; these only move it. */
+  function account() {
+    var s = session();
+    return s && s.refreshToken ? s.email || 'signed-in' : null;
+  }
+
+  function shelfMerge(items) {
+    return call('POST', '/api/me/shelf/merge', { items: items }).then(function (d) { return d.items || {}; });
+  }
+
+  function shelfGet() {
+    return call('GET', '/api/me/shelf').then(function (d) { return d.items || {}; });
+  }
+
+  function shelfPut(id, price) {
+    return call('PUT', '/api/me/shelf/' + encodeURIComponent(id), { p: price });
+  }
+
+  function shelfDrop(id) {
+    return call('DELETE', '/api/me/shelf/' + encodeURIComponent(id));
+  }
+
   window.Market = {
     init: init,
+    account: function () { return ENABLED ? account() : null; },
+    shelfMerge: shelfMerge,
+    shelfGet: shelfGet,
+    shelfPut: shelfPut,
+    shelfDrop: shelfDrop,
     handles: handles,
     render: render,
     decorateDetail: decorateDetail,

@@ -144,3 +144,15 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_payments_intent ON payments(intent_id);
+
+-- 我的書架 for signed-in readers: the books they own, whether or not they
+-- have listed a copy. Counted in the "most readers hold it" ranking.
+-- price is the asking price they noted on the shelf, NULL if none.
+CREATE TABLE IF NOT EXISTS shelves (
+  uid TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  price REAL,
+  added_at TEXT,
+  PRIMARY KEY (uid, book_id)
+);
+CREATE INDEX IF NOT EXISTS idx_shelves_book ON shelves(book_id);

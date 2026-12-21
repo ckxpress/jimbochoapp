@@ -85,6 +85,10 @@ export async function handleMarket(request, env, respond) {
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'DELETE') out = await patchCopy(ctx, seg[1], { status: 'gone' });
     else if (path === '/api/me/copies' && method === 'GET') out = await myCopies(ctx);
+    else if (path === '/api/me/shelf' && method === 'GET') out = await getShelf(ctx);
+    else if (path === '/api/me/shelf/merge' && method === 'POST') out = await mergeShelf(ctx, await body(request, SHELF_BODY_MAX));
+    else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'PUT') out = await putShelf(ctx, decodeURIComponent(seg[2]), await body(request));
+    else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'DELETE') out = await dropShelf(ctx, decodeURIComponent(seg[2]));
     else if (path === '/api/wants' && method === 'POST') out = await addWant(ctx, await body(request));
     else if (seg[0] === 'wants' && seg[1] && method === 'DELETE') out = await removeWant(ctx, decodeURIComponent(seg[1]));
     else if (path === '/api/me/wants' && method === 'GET') out = await myWants(ctx);
@@ -113,12 +117,12 @@ export async function handleMarket(request, env, respond) {
 // someone lists or reserves a copy.
 const noStore = { 'cache-control': 'no-store' };
 
-async function body(request) {
+async function body(request, max = 32 * 1024) {
   const len = Number(request.headers.get('content-length') || 0);
-  if (len > 32 * 1024) throw new HttpError(413, 'request too large');
+  if (len > max) throw new HttpError(413, 'request too large');
   try {
     const text = await request.text();
-    if (text.length > 32 * 1024) throw new HttpError(413, 'request too large');
+    if (text.length > max) throw new HttpError(413, 'request too large');
     return text ? JSON.parse(text) : {};
   } catch (err) {
     if (err instanceof HttpError) throw err;
@@ -538,6 +542,94 @@ async function myWants(ctx) {
     ' FROM wants w LEFT JOIN books b ON b.id = w.book_id WHERE w.uid = ? ORDER BY available DESC, w.created_at DESC LIMIT 500'
   ).bind(ctx.user.uid).all();
   return { wants: res.results || [] };
+}
+
+/* ------------------------------------------------------------------ shelf */
+
+/*
+ * 我的書架, kept on the account once the reader signs in, so it follows them
+ * across devices and counts toward "readers who hold this book". No
+ * revisions and no daily write cap: it is the reader's own list, and every
+ * tap on ＋ 我有 writes it.
+ */
+export const SHELF_MAX = 3000;
+const SHELF_BODY_MAX = 512 * 1024;
+
+function shelfId(id) {
+  id = String(id || '');
+  if (!id || id.length > 120) throw new HttpError(400, 'bad book id');
+  return id;
+}
+
+function shelfPrice(p) {
+  if (p === undefined || p === null || p === '') return null;
+  const n = Number(p);
+  if (!Number.isFinite(n) || n < 0 || n > MAX_PRICE) throw new HttpError(400, 'bad price');
+  return n;
+}
+
+function activeOnly(user) {
+  if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
+}
+
+async function getShelf(ctx) {
+  const res = await ctx.env.DB.prepare('SELECT book_id, price, added_at FROM shelves WHERE uid = ?')
+    .bind(ctx.user.uid).all();
+  const items = {};
+  for (const r of res.results || []) items[r.book_id] = { p: r.price, at: r.added_at };
+  return { items };
+}
+
+/* Adds what this device has and the account lacks; returns the whole shelf. */
+async function mergeShelf(ctx, input) {
+  const { env, user } = ctx;
+  activeOnly(user);
+  const given = input && typeof input.items === 'object' && input.items ? input.items : {};
+  const ids = Object.keys(given);
+  const rows = ids.slice(0, SHELF_MAX).map((id) => {
+    const e = given[id] || {};
+    return [shelfId(id), shelfPrice(e.p), typeof e.at === 'string' ? e.at.slice(0, 40) : nowIso()];
+  });
+  const stmts = [];
+  for (let i = 0; i < rows.length; i += 25) {
+    const chunk = rows.slice(i, i + 25);
+    stmts.push(env.DB.prepare(
+      'INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) VALUES ' + chunk.map(() => '(?, ?, ?, ?)').join(', ')
+    ).bind(...chunk.flatMap((r) => [user.uid, ...r])));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  const after = await getShelf(ctx);
+  if (Object.keys(after.items).length > SHELF_MAX) {
+    // Over the cap after this merge: keep the oldest SHELF_MAX.
+    await env.DB.prepare(
+      'DELETE FROM shelves WHERE uid = ? AND book_id NOT IN (SELECT book_id FROM shelves WHERE uid = ? ORDER BY added_at LIMIT ?)'
+    ).bind(user.uid, user.uid, SHELF_MAX).run();
+    return getShelf(ctx);
+  }
+  return after;
+}
+
+async function putShelf(ctx, id, input) {
+  const { env, user } = ctx;
+  activeOnly(user);
+  const bookId = shelfId(id);
+  const price = shelfPrice(input && input.p);
+  const exists = await env.DB.prepare('SELECT 1 FROM shelves WHERE uid = ? AND book_id = ?').bind(user.uid, bookId).first();
+  if (!exists) {
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM shelves WHERE uid = ?').bind(user.uid).first('n');
+    if (n >= SHELF_MAX) throw new HttpError(400, 'shelf is full');
+  }
+  await env.DB.prepare(
+    'INSERT INTO shelves (uid, book_id, price, added_at) VALUES (?, ?, ?, ?)' +
+    ' ON CONFLICT (uid, book_id) DO UPDATE SET price = excluded.price'
+  ).bind(user.uid, bookId, price, nowIso()).run();
+  return { ok: true };
+}
+
+async function dropShelf(ctx, id) {
+  activeOnly(ctx.user);
+  await ctx.env.DB.prepare('DELETE FROM shelves WHERE uid = ? AND book_id = ?').bind(ctx.user.uid, shelfId(id)).run();
+  return { ok: true };
 }
 
 /* ------------------------------------------------------------------ requests */
