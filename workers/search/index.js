@@ -132,8 +132,8 @@ function corsFor(request) {
   const origin = request.headers.get('origin') || '';
   return {
     'access-control-allow-origin': ORIGINS.includes(origin) ? origin : ORIGINS[0],
-    'access-control-allow-headers': 'authorization, content-type',
-    'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type, x-invite',
+    'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'access-control-max-age': '86400',
     vary: 'origin',
   };

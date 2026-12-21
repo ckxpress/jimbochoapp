@@ -166,3 +166,15 @@ CREATE TABLE IF NOT EXISTS payout_attempts (
   error TEXT,
   at TEXT NOT NULL
 );
+
+-- Invite-only sign-up: a new account needs an unused invite code, unless
+-- OPEN_SIGNUP is "1" or the account is an admin. Each member may hold up to
+-- three invites (admins any number); an unused one can be withdrawn.
+CREATE TABLE IF NOT EXISTS invites (
+  code TEXT PRIMARY KEY,
+  inviter_uid TEXT NOT NULL,
+  used_by TEXT,              -- the uid that joined with it
+  created_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_invites_inviter ON invites(inviter_uid);

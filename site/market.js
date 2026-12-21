@@ -117,6 +117,10 @@
      from the address bar so a reload or a shared URL does not replay it. */
   function sendLink(email) {
     var back = location.origin + location.pathname;
+    // The sign-in email may be opened in another browser (a mail app's own),
+    // where this one's storage is not: so the invite rides in the link too.
+    var invite = localStorage.getItem(INVITE);
+    if (invite) back += '?invite=' + encodeURIComponent(invite);
     localStorage.setItem(PENDING, email);
     return identity('accounts:sendOobCode', {
       requestType: 'EMAIL_SIGNIN',
@@ -192,6 +196,8 @@
       var headers = {};
       if (tok) headers.authorization = 'Bearer ' + tok;
       if (body) headers['content-type'] = 'application/json';
+      var invite = tok && localStorage.getItem(INVITE);
+      if (invite) headers['x-invite'] = invite;
       return fetch(api + path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
         .then(function (res) {
           return res.json().catch(function () { return {}; }).then(function (data) {
@@ -217,12 +223,26 @@
   var payOn = false; // Airwallex configured on the Worker
   function loadMe(force) {
     if (me && !force) return Promise.resolve(me);
-    return call('GET', '/api/me').then(function (d) { me = d.user; payOn = !!d.payments; return me; });
+    return call('GET', '/api/me').then(function (d) {
+      me = d.user;
+      payOn = !!d.payments;
+      localStorage.removeItem(INVITE); // a member now; the invite is spent
+      return me;
+    });
   }
 
   /* Errors the reader can act on get said in words; a signed-out error
      sends them to sign in and back again. */
   function handle(err, host) {
+    if (err && err.status === 403 && /invite only/.test(err.message || '')) {
+      // Signed in with Firebase, but not a member: forget the sign-in.
+      saveSession(null);
+      me = null;
+      host.innerHTML = '<h1>只限受邀加入</h1>' +
+        '<p>義守書店目前只接受書友邀請加入。請向已加入的朋友索取邀請連結，打開連結後再登入。</p>' +
+        (/used/.test(err.message) ? '<p class="mk-faint">這條邀請連結已經有人用過了。</p>' : '');
+      return;
+    }
     if (err && (err.status === 401 || err.message === 'signed-out')) {
       // The API refused the token: forget it, or the sign-in page (which
       // sends a signed-in reader to their account) and the account page
@@ -286,11 +306,13 @@
   /* ---------------------------------------------------------------- views */
 
   var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/add'];
+  var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
   var pendingCode = '';
 
   function handles(path) {
     if (!ENABLED) return false;
-    return ROUTES.indexOf(path) !== -1 || /^\/request\/[^/]+$/.test(path) || /^\/u\/[^/]+$/.test(path);
+    return ROUTES.indexOf(path) !== -1 || /^\/request\/[^/]+$/.test(path) || /^\/u\/[^/]+$/.test(path) ||
+      /^\/invite\/[^/]+$/.test(path);
   }
 
   function render(path, host) {
@@ -308,13 +330,27 @@
     if (m) return renderRequest(box, decodeURIComponent(m[1]));
     m = /^\/u\/(.+)$/.exec(path);
     if (m) return renderUser(box, decodeURIComponent(m[1]));
+    m = /^\/invite\/(.+)$/.exec(path);
+    if (m) return renderInvite(box, decodeURIComponent(m[1]));
+  }
+
+  /* #/invite/<code>: keep the code, then sign in as usual. */
+  function renderInvite(box, code) {
+    localStorage.setItem(INVITE, code.slice(0, 40));
+    if (signedIn()) {
+      box.innerHTML = '<h1>邀請</h1><p>你已經登入，不需要邀請。<a href="#/me">前往我的帳戶</a></p>';
+      return;
+    }
+    location.hash = '#/signin';
   }
 
   function renderSignIn(box) {
     if (signedIn()) { location.hash = '#/me'; return; }
+    var invited = !!localStorage.getItem(INVITE);
     box.innerHTML =
-      '<h1>登入</h1>' +
+      '<h1>' + (invited ? '你獲邀加入義守書店' : '登入') + '</h1>' +
       '<p>輸入電郵地址，我們會寄一條登入連結給你，不用密碼。登入後可以上架你手上的書、索取別人的書。</p>' +
+      (invited ? '' : '<p class="mk-faint">義守書店目前只限受邀加入：新書友請先打開朋友給你的邀請連結。已加入的書友直接登入即可。</p>') +
       '<form class="mk-form" id="mk-signin">' +
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
       '<button class="btn primary" type="submit">寄出登入連結</button>' +
@@ -387,6 +423,7 @@
               '<p class="mk-faint">買家經義守書店以 FPS 付款，確認收書後，我們轉賬到這個 FPS。只有管理員看得到。</p>'
             : '') +
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
+          '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我上架的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
             : '<p class="mk-faint">還沒有。打開任何一本書的頁面，按「我有這本，上架」。</p>') +
@@ -431,6 +468,7 @@
         });
         if (u.role === 'admin') renderAdmin(box.querySelector('#mk-admin'));
         if (u.role === 'admin' && payOn) renderPayouts(box.querySelector('#mk-payouts'));
+        renderInvites(box.querySelector('#mk-invites'));
       })
       .catch(function (err) { handle(err, box); });
   }
@@ -480,6 +518,45 @@
 
   /* What Jimbocho owes: transfer it in Airwallex (or the bank), then record
      it here with the reference. */
+  /* Each member can invite three friends; admins any number. */
+  function renderInvites(host, data) {
+    if (!data) {
+      call('GET', '/api/me/invites').then(function (d) { renderInvites(host, d); }, function (err) { handle(err, host); });
+      return;
+    }
+    var base = location.origin + location.pathname + '#/invite/';
+    var unlimited = data.left === null;
+    host.innerHTML =
+      '<p class="mk-faint">義守書店只限受邀加入。' + (unlimited ? '你是管理員，邀請沒有上限。' : '你還可以邀請 ' + data.left + ' 位朋友。') + '</p>' +
+      (data.invites.length ? '<ul class="mk-list">' + data.invites.map(function (i) {
+        return '<li>' + (i.used_uid
+          ? '已加入：<a href="#/u/' + encodeURIComponent(i.used_uid) + '">' + esc(i.used_name || '書友') + '</a>'
+          : '<input class="mk-invite-link" readonly value="' + esc(base + i.code) + '"> ' +
+            '<button class="linkish" type="button" data-copy="' + esc(base + i.code) + '">複製</button> · ' +
+            '<button class="linkish" type="button" data-drop="' + esc(i.code) + '">取消</button>') +
+          ' <span class="mk-faint">' + esc(when(i.created_at)) + '</span></li>';
+      }).join('') + '</ul>' : '') +
+      (unlimited || data.left > 0 ? '<button class="btn" type="button" id="mk-invite-new">產生邀請連結</button>' : '');
+    var add = host.querySelector('#mk-invite-new');
+    if (add) add.addEventListener('click', function () {
+      add.disabled = true;
+      call('POST', '/api/me/invites').then(function (d) { renderInvites(host, d); }, function (err) { add.disabled = false; alert(err.message); });
+    });
+    host.querySelectorAll('[data-copy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var done = function () { b.textContent = '已複製'; };
+        if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(done, function () {});
+        else { b.previousElementSibling.select(); document.execCommand('copy'); done(); }
+      });
+    });
+    host.querySelectorAll('[data-drop]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        call('DELETE', '/api/me/invites/' + encodeURIComponent(b.dataset.drop)).then(function (d) { renderInvites(host, d); },
+          function (err) { alert(err.message); });
+      });
+    });
+  }
+
   function renderPayouts(host) {
     call('GET', '/api/admin/payouts').then(function (d) {
       if (!d.payouts.length) { host.innerHTML = '<p class="mk-faint">沒有待處理的款項。</p>'; return; }
@@ -849,7 +926,19 @@
 
   /* ---------------------------------------------------------------- start */
 
+  /* An invite that came back inside the sign-in link (see sendLink). */
+  function inviteFromLink() {
+    var params = new URLSearchParams(location.search);
+    var code = params.get('invite');
+    var nested = params.get('link') || params.get('continueUrl');
+    if (!code && nested) {
+      try { code = new URL(nested).searchParams.get('invite'); } catch (e) { /* not a URL */ }
+    }
+    if (code) localStorage.setItem(INVITE, code.slice(0, 40));
+  }
+
   function init(manifest) {
+    inviteFromLink();
     api = String((manifest && manifest.api) || '').replace(/\/$/, '');
     if (!ENABLED || !api) { ENABLED = false; updateMenu(); return Promise.resolve(); }
     updateMenu();

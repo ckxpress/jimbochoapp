@@ -85,6 +85,9 @@ export async function handleMarket(request, env, respond) {
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'DELETE') out = await patchCopy(ctx, seg[1], { status: 'gone' });
     else if (path === '/api/me/copies' && method === 'GET') out = await myCopies(ctx);
+    else if (path === '/api/me/invites' && method === 'GET') out = await myInvites(ctx);
+    else if (path === '/api/me/invites' && method === 'POST') out = await addInvite(ctx);
+    else if (seg[0] === 'me' && seg[1] === 'invites' && seg[2] && method === 'DELETE') out = await dropInvite(ctx, decodeURIComponent(seg[2]));
     else if (path === '/api/me/shelf' && method === 'GET') out = await getShelf(ctx);
     else if (path === '/api/me/shelf/merge' && method === 'POST') out = await mergeShelf(ctx, await body(request, SHELF_BODY_MAX));
     else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'PUT') out = await putShelf(ctx, decodeURIComponent(seg[2]), await body(request));
@@ -160,12 +163,63 @@ async function authenticate(ctx) {
   }
   if (!user) {
     const at = nowIso();
-    await env.DB.prepare(
+    const create = env.DB.prepare(
       'INSERT OR IGNORE INTO users (uid, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(claims.uid, claims.email, defaultName(claims.email), role, 'active', at, at).run();
+    ).bind(claims.uid, claims.email, defaultName(claims.email), role, 'active', at, at);
+    if (role === 'admin' || String(env.OPEN_SIGNUP || '') === '1') {
+      await create.run();
+    } else {
+      // Invite only. Anyone can get a Firebase sign-in for their own email;
+      // what makes them a member here is an unused invite, spent on joining.
+      const code = String(ctx.request.headers.get('x-invite') || '').trim().slice(0, 40);
+      const invite = code && await env.DB.prepare('SELECT * FROM invites WHERE code = ?').bind(code).first();
+      if (!invite || invite.used_by) throw new AuthError(INVITE_ONLY + (invite ? ': this invite has been used' : ''), 403);
+      await env.DB.batch([
+        env.DB.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL').bind(claims.uid, at, code),
+        create,
+      ]);
+      // Two people joining on one code at once: only the one it names stays.
+      const won = await env.DB.prepare('SELECT used_by FROM invites WHERE code = ?').bind(code).first('used_by');
+      if (won !== claims.uid) {
+        await env.DB.prepare('DELETE FROM users WHERE uid = ?').bind(claims.uid).run();
+        throw new AuthError(INVITE_ONLY + ': this invite has been used', 403);
+      }
+    }
     user = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(claims.uid).first();
   }
   return user;
+}
+
+export const INVITE_ONLY = 'invite only';
+export const INVITES_EACH = 3;
+
+/* ------------------------------------------------------------------ invites */
+
+async function myInvites(ctx) {
+  const res = await ctx.env.DB.prepare(
+    'SELECT i.code, i.created_at, i.used_at, u.uid AS used_uid, u.name AS used_name' +
+    ' FROM invites i LEFT JOIN users u ON u.uid = i.used_by WHERE i.inviter_uid = ? ORDER BY i.created_at'
+  ).bind(ctx.user.uid).all();
+  const invites = res.results || [];
+  return { invites, left: isAdmin(ctx.user) ? null : Math.max(0, INVITES_EACH - invites.length) };
+}
+
+async function addInvite(ctx) {
+  const { env, user } = ctx;
+  if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
+  if (!isAdmin(user)) {
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM invites WHERE inviter_uid = ?').bind(user.uid).first('n');
+    if (n >= INVITES_EACH) throw new HttpError(409, 'you have used all ' + INVITES_EACH + ' invites');
+  }
+  const code = newId();
+  await env.DB.prepare('INSERT INTO invites (code, inviter_uid, created_at) VALUES (?, ?, ?)').bind(code, user.uid, nowIso()).run();
+  return myInvites(ctx);
+}
+
+async function dropInvite(ctx, code) {
+  await ctx.env.DB.prepare('DELETE FROM invites WHERE code = ? AND inviter_uid = ? AND used_by IS NULL')
+    .bind(code, ctx.user.uid).run();
+  return myInvites(ctx);
 }
 
 function defaultName(email) {

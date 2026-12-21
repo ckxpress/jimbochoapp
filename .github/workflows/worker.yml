@@ -73,6 +73,7 @@ jobs:
           ADMIN_UIDS: ${{ vars.ADMIN_UIDS }}
           PLATFORM_FEE_PERCENT: ${{ vars.PLATFORM_FEE_PERCENT }}
           AUTO_PAYOUT: ${{ vars.AUTO_PAYOUT }}
+          OPEN_SIGNUP: ${{ vars.OPEN_SIGNUP }}
           AIRWALLEX_BASE: ${{ vars.AIRWALLEX_BASE }}
           AIRWALLEX_CLIENT_ID: ${{ secrets.AIRWALLEX_CLIENT_ID }}
           AIRWALLEX_API_KEY: ${{ secrets.AIRWALLEX_API_KEY }}
@@ -91,6 +92,7 @@ jobs:
             --var "ADMIN_UIDS:${ADMIN_UIDS}" \
             --var "PLATFORM_FEE_PERCENT:${PLATFORM_FEE_PERCENT:-0}" \
             --var "AUTO_PAYOUT:${AUTO_PAYOUT:-0}" \
+            --var "OPEN_SIGNUP:${OPEN_SIGNUP:-0}" \
             --var "AIRWALLEX_BASE:${AIRWALLEX_BASE:-https://api.airwallex.com}" | tee /tmp/deploy.txt
           # Secrets survive deploys, so this only needs to run when they are
           # set here; it replaces the Worker's copies with these.

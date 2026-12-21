@@ -98,6 +98,7 @@ const env = {
   DB: d1(db),
   FIREBASE_PROJECT_ID: PROJECT,
   ADMIN_UIDS: 'admin-k',
+  OPEN_SIGNUP: '1', // the invite tests near the end switch it off
   __authOpts: { fetch: fakeFetch },
 };
 resetKeyCache();
@@ -501,6 +502,51 @@ check('suspended account cannot write', r.status === 403, r);
 
   r = await call('GET', '/api/search?ids=hkpl-2025:b,nope,hkpl-2025:a');
   check('ids= returns those books only, skipping unknown ids', JSON.stringify(ids(r.json).sort()) === '["hkpl-2025:a","hkpl-2025:b"]', ids(r.json));
+}
+
+/* ------------------------------------------------ invite-only sign-up */
+env.OPEN_SIGNUP = '';
+{
+  const N = await token('newcomer-n', 'n@example.com');
+  r = await call('GET', '/api/me', N);
+  check('a stranger cannot join', r.status === 403 && /invite only/.test(r.json.error), r);
+  check('and no account was made', !db.prepare("SELECT 1 FROM users WHERE uid = 'newcomer-n'").get());
+  const callInv = async (method, p, tok, code) => {
+    const res = await worker.fetch(new Request('https://api.test' + p, {
+      method, headers: { origin: 'https://justbooks.store', authorization: 'Bearer ' + tok, 'x-invite': code },
+    }), env, { waitUntil: () => {} });
+    return { status: res.status, json: await res.json() };
+  };
+  r = await callInv('GET', '/api/me', N, 'made-up');
+  check('a made-up invite does not work', r.status === 403, r);
+
+  const codes = [];
+  for (let i = 0; i < 3; i++) {
+    r = await call('POST', '/api/me/invites', B);
+    codes.push(r.json.invites[r.json.invites.length - 1].code);
+  }
+  check('a member gets three invites', r.status === 200 && r.json.left === 0 && codes.length === 3, r.json);
+  r = await call('POST', '/api/me/invites', B);
+  check('and no fourth', r.status === 409, r);
+  r = await call('DELETE', '/api/me/invites/' + codes[2], B);
+  check('an unused invite can be withdrawn, freeing a slot', r.json.left === 1, r.json);
+
+  r = await callInv('GET', '/api/me', N, codes[0]);
+  check('an invite lets a newcomer join', r.status === 200 && r.json.user.uid === 'newcomer-n', r);
+  r = await call('GET', '/api/me/invites', B);
+  check('the inviter sees who joined', r.json.invites[0].used_uid === 'newcomer-n', r.json);
+  r = await call('DELETE', '/api/me/invites/' + codes[0], B);
+  check('a used invite stays', r.json.invites.length === 2, r.json);
+  const M = await token('newcomer-m', 'm@example.com');
+  r = await callInv('GET', '/api/me', M, codes[0]);
+  check('an invite works once', r.status === 403 && /used/.test(r.json.error), r);
+  r = await call('GET', '/api/me', N);
+  check('a member stays a member without the invite', r.status === 200, r);
+
+  for (let i = 0; i < 5; i++) r = await call('POST', '/api/me/invites', K);
+  check('an admin has no limit', r.status === 200 && r.json.left === null && r.json.invites.length === 5, r.json);
+  r = await worker.fetch(new Request('https://api.test/api/me', { method: 'OPTIONS', headers: { origin: 'https://justbooks.store' } }), env, {});
+  check('CORS allows PUT and the invite header', /PUT/.test(r.headers.get('access-control-allow-methods')) && /x-invite/.test(r.headers.get('access-control-allow-headers')));
 }
 
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
