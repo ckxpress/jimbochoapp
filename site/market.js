@@ -501,8 +501,8 @@
             ? '<button class="linkish" type="button" data-auto="' + esc(p.id) + '">以 Airwallex 轉賬</button> · '
             : '') +
           '<button class="linkish" type="button" data-settle="' + (refund ? 'refunded' : 'paid_out') + '" data-id="' + esc(p.id) + '">' +
-          (refund ? '已退款' : '已轉賬') + '</button>' +
-          (p.overdue ? ' · <button class="linkish" type="button" data-settle="refunded" data-id="' + esc(p.id) + '">已退款</button>' : '') +
+          (refund ? '我已退款，標記完成' : '我已轉賬，標記完成') + '</button>' +
+          (p.overdue ? ' · <button class="linkish" type="button" data-settle="refunded" data-id="' + esc(p.id) + '">我已退款，標記完成</button>' : '') +
           '</li>';
       }).join('') + '</ul>';
       host.querySelectorAll('[data-auto]').forEach(function (b) {
@@ -519,7 +519,9 @@
       });
       host.querySelectorAll('[data-settle]').forEach(function (b) {
         b.addEventListener('click', function () {
-          var ref = prompt('轉賬參考編號（可留空）', '');
+          // Says what it records, so it is not mistaken for a status label.
+          var ref = prompt((b.dataset.settle === 'refunded' ? '確認你已把款項退回買家' : '確認你已把款項轉賬給賣家') +
+            '。轉賬參考編號（可留空）：', '');
           if (ref === null) return;
           call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.id), { done: b.dataset.settle, ref: ref }).then(function () {
             renderPayouts(host);
