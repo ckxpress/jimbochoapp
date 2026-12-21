@@ -2142,3 +2142,15 @@ a.tag-link:focus-visible {
 /* FPS payment QR */
 .mk-qr { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line, #ddd); border-radius: 8px; text-align: center; }
 .mk-qr img { image-rendering: pixelated; background: #fff; max-width: 100%; height: auto; }
+
+/* An invite link, shown whole so it can be read and selected. */
+.mk-invite-link {
+  width: min(100%, 28rem);
+  font: inherit;
+  font-size: 0.85em;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
