@@ -55,7 +55,7 @@
   }
 
   function bookLink(id, title) {
-    return '<a href="#/book/' + encodeURIComponent(id) + '">' + esc(title || id) + '</a>';
+    return '<a href="' + esc(BookUrl.href({ id: id })) + '">' + esc(title || id) + '</a>';
   }
 
   function userLink(u) {
@@ -114,7 +114,7 @@
      set to the site's own address). The code is exchanged here, then removed
      from the address bar so a reload or a shared URL does not replay it. */
   function sendLink(email) {
-    var back = location.origin + location.pathname;
+    var back = location.origin + '/';
     // The sign-in email may be opened in another browser (a mail app's own),
     // where this one's storage is not: so the invite rides in the link too.
     var invite = localStorage.getItem(INVITE);
@@ -152,7 +152,7 @@
         refreshToken: d.refreshToken,
         exp: Date.now() + Number(d.expiresIn || 3600) * 1000,
       });
-      history.replaceState(null, '', location.pathname + '#/me');
+      history.replaceState(null, '', '/#/me');
     });
   }
 
@@ -251,7 +251,7 @@
       // sends a signed-in reader to their account) and the account page
       // would bounce between each other for ever.
       if (err.status === 401) saveSession(null);
-      sessionStorage.setItem('market.after', location.hash);
+      sessionStorage.setItem('market.after', Nav.here());
       location.hash = '#/signin';
       return;
     }
@@ -269,7 +269,7 @@
       else sessionStorage.removeItem('market.needPayout');
       if (needPoint) sessionStorage.setItem('market.needPoint', '1');
       else sessionStorage.removeItem('market.needPoint');
-      sessionStorage.setItem('market.after', location.hash);
+      sessionStorage.setItem('market.after', Nav.here());
       location.hash = '#/me';
       return;
     }
@@ -408,7 +408,7 @@
   function afterSignIn() {
     var next = sessionStorage.getItem('market.after');
     sessionStorage.removeItem('market.after');
-    location.hash = next || '#/me';
+    Nav.go(next && next.charAt(0) === '/' ? next : '/' + (next || '#/me'));
   }
 
   /* ------------------------------------------------------------- 順豐自提點 */
@@ -598,7 +598,7 @@
               sessionStorage.removeItem('market.needPayout');
               sessionStorage.removeItem('market.needPoint');
               sessionStorage.removeItem('market.after');
-              location.hash = back;
+              Nav.go(back.charAt(0) === '/' ? back : '/' + back);
             }
           }, function (err) { handle(err, form); });
         });
@@ -674,7 +674,7 @@
       call('GET', '/api/me/invites').then(function (d) { renderInvites(host, d); }, function (err) { handle(err, host); });
       return;
     }
-    var base = location.origin + location.pathname + '#/invite/';
+    var base = location.origin + '/#/invite/';
     var unlimited = data.left === null;
     host.innerHTML =
       '<p class="mk-faint">義守書店只限受邀加入。' + (unlimited ? '你是管理員，邀請沒有上限。' : '你還可以邀請 ' + data.left + ' 位朋友。') + '</p>' +
@@ -970,7 +970,7 @@
           // is listed. Almost everyone adding a book has it in hand, so the
           // book page opens with the listing form ready.
           sessionStorage.setItem('market.listAfterAdd', d.book.id);
-          location.hash = '#/book/' + encodeURIComponent(d.book.id);
+          Nav.go(BookUrl.href({ id: d.book.id }));
         }
       }, function (err) { btn.disabled = false; handle(err, form); });
     });
@@ -982,8 +982,10 @@
    * Who has this book, and the two things a reader can do about it: list
    * their own copy, or ask for someone else's. Drawn below the book's links,
    * after the record itself, so a slow or failed answer never delays it.
+   * `ids` are all the records the page combines: a reader may have come here
+   * to list the one on their shelf.
    */
-  function decorateDetail(book, root) {
+  function decorateDetail(book, root, ids) {
     if (!ENABLED || !api || !book || !book.id) return;
     var head = root.querySelector('.detail-head');
     if (!head) return;
@@ -1024,14 +1026,14 @@
         if (!signedIn()) { handle({ status: 401 }); return; }
         listForm(host.querySelector('#mk-form-host'), id);
       });
-      if (sessionStorage.getItem('market.listAfterAdd') === id && signedIn()) {
+      if (ids.indexOf(sessionStorage.getItem('market.listAfterAdd')) !== -1 && signedIn()) {
         sessionStorage.removeItem('market.listAfterAdd');
         var formHost = host.querySelector('#mk-form-host');
         formHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">已加入目錄。填寫價錢和書況，就可以讓其他書友購買或索取。</p>');
         listForm(formHost, id);
         host.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } else if (signedIn()) {
-        var draft = takeDraft(id);
+        var draft = takeDraft(ids);
         if (draft) {
           var draftHost = host.querySelector('#mk-form-host');
           draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「上架」，其他書友才會看到這本書。</p>');
@@ -1068,10 +1070,10 @@
     try { sessionStorage.setItem(DRAFT, JSON.stringify({ id: bookId, fields: fields || {} })); } catch (e) { /* private mode */ }
   }
 
-  function takeDraft(bookId) {
+  function takeDraft(ids) {
     try {
       var d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null');
-      if (!d || d.id !== bookId) return null;
+      if (!d || ids.indexOf(d.id) === -1) return null;
       sessionStorage.removeItem(DRAFT);
       return d.fields || {};
     } catch (e) { return null; }
@@ -1080,10 +1082,7 @@
   /** Opens a book's page with the listing form ready, at this price. */
   function openListing(bookId, askingPrice) {
     keepDraft(bookId, { price: typeof askingPrice === 'number' ? askingPrice : null });
-    var to = '#/book/' + encodeURIComponent(bookId);
-    // Already on the page: the hash would not change, so nothing would draw.
-    if (location.hash === to) window.dispatchEvent(new HashChangeEvent('hashchange'));
-    else location.hash = to;
+    Nav.go(BookUrl.href({ id: bookId }));
   }
 
   function listForm(host, bookId, draft) {
@@ -1140,19 +1139,6 @@
     });
   }
 
-  /* ---------------------------------------------------------------- community records */
-
-  function isCommunity(id) {
-    return String(id || '').indexOf('community:') === 0;
-  }
-
-  /** The full record of a book someone added, in the shape the book page renders. */
-  function communityRecord(id) {
-    return call('GET', '/api/book?id=' + encodeURIComponent(id), null, false).then(function (d) {
-      return d.doc || null;
-    }, function () { return null; });
-  }
-
   /* ---------------------------------------------------------------- start */
 
   /* An invite that came back inside the sign-in link (see sendLink). */
@@ -1179,12 +1165,12 @@
     var email = localStorage.getItem(PENDING);
     if (email) {
       return finishLink(email, code).then(function () { afterSignIn(); }, function (err) {
-        history.replaceState(null, '', location.pathname + '#/signin');
+        history.replaceState(null, '', '/#/signin');
         alert(err.message);
       });
     }
     pendingCode = code;
-    history.replaceState(null, '', location.pathname + '#/signin-confirm');
+    history.replaceState(null, '', '/#/signin-confirm');
     return Promise.resolve();
   }
 
@@ -1222,8 +1208,6 @@
     render: render,
     decorateDetail: decorateDetail,
     openListing: openListing,
-    isCommunity: isCommunity,
-    communityRecord: communityRecord,
     COMMUNITY_DATASET: {
       id: 'community',
       title: '書友新增',

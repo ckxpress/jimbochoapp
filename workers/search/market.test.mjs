@@ -670,6 +670,24 @@ env.OPEN_SIGNUP = '';
   check('CORS allows PUT and the invite header', /PUT/.test(r.headers.get('access-control-allow-methods')) && /x-invite/.test(r.headers.get('access-control-allow-headers')));
 }
 
+/* A second record of the same book shares its page, so its copies and wants
+ * show there whichever record they were filed under. */
+{
+  db.exec(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, isbn, language)
+    VALUES (8, 'ncl-nbinet:1', 'ncl-nbinet', '香港文學史 / 陳國球', '香港文學史 / 陳國球', 0, '9789620701238', 'zh')`);
+  const own = db.prepare("SELECT COUNT(*) AS n FROM copies WHERE book_id = 'hkpl-2025:1' AND status IN ('available', 'reserved')").get().n;
+  db.exec(`INSERT INTO copies (id, book_id, uid, price, status, created_at, updated_at)
+    SELECT 'dup-copy', 'ncl-nbinet:1', uid, 5, 'available', '2026', '2026' FROM users WHERE status = 'active' AND uid <> 'newcomer-n' LIMIT 1`);
+  for (const id of ['hkpl-2025:1', 'ncl-nbinet:1']) {
+    const r = await call('GET', '/api/book?id=' + id);
+    check('copies under every record of the book: ' + id, r.json.copies.length === own + 1, r.json);
+  }
+  const N = await token('newcomer-n', 'n@example.com');
+  await call('POST', '/api/wants', N, { book_id: 'hkpl-2025:1', max_price: 5 });
+  const r = await call('GET', '/api/me/wants', N);
+  check('a want sees a copy filed under the other record', r.json.wants[0].available >= 1, r.json);
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

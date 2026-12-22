@@ -16,6 +16,7 @@
     "3ook": "node tools/fetch-3ook.js",
     "test:worker": "node workers/search/meter.test.mjs",
     "test:market": "node --no-warnings workers/search/market.test.mjs",
+    "test:books": "node --no-warnings workers/search/book.test.mjs",
     "test:sf": "node tools/sf-points.test.js",
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js",
     "test:years": "node tools/new-years.test.js",

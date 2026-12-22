@@ -29,9 +29,11 @@ on:
     paths:
       - 'workers/**'
       - 'tools/d1/marketplace.sql'
+      - 'tools/d1/book-numbers.sql'
       # Bundled into the Worker: a change to either changes what it runs.
       - 'site/data/sf-points.json'
       - 'site/sf-points.js'
+      - 'site/book-url.js'
       - 'site/tokenize.js'
       - 'site/derive.js'
       - 'site/entities.js'
@@ -43,6 +45,7 @@ on:
       - 'tools/d1/**'
       - 'site/data/sf-points.json'
       - 'site/sf-points.js'
+      - 'site/book-url.js'
       - 'site/tokenize.js'
       - 'site/derive.js'
       - 'site/entities.js'
@@ -67,6 +70,7 @@ jobs:
         run: |
           npm run test:worker
           npm run test:market
+          npm run test:books
           npm run test:sf
 
       - name: Apply marketplace tables and deploy
@@ -91,6 +95,7 @@ jobs:
           # Additive and idempotent: CREATE ... IF NOT EXISTS only. Applied
           # before the deploy so the new code never meets a missing table.
           npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/marketplace.sql
+          npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/book-numbers.sql
           cd workers/search
           npx -y wrangler@4 deploy \
             --var "FIREBASE_PROJECT_ID:${FIREBASE_PROJECT_ID}" \

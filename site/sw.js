@@ -48,6 +48,7 @@ var SHELL = [
   'doc-codec.js',
   'entities.js',
   'dedupe.js',
+  'book-url.js',
   'schema.js',
   'auth-config.js',
   'sf-points.js',

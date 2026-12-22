@@ -1,0 +1,61 @@
+# Book addresses
+
+| | |
+|---|---|
+| a book with an ISBN | `justbooks.store/book/9786267792230` |
+| a book without one, or a later volume of a set | `justbooks.store/book/b48213` |
+
+The rules are in `site/book-url.js`, shared by the browser, the Worker and the
+build.
+
+## Which records share a page
+
+Of 463,941 records (Dec 2026), 80,590 have no usable ISBN and the rest carry
+347,437 different ones. 28,713 ISBNs are on more than one record:
+
+- **27,406 are one book** catalogued by several sources. They share a page. The
+  registry's record leads, and what it lacks is filled in from the others.
+- **1,307 are sets** whose volumes (6,827 of them) all carry the set's ISBN.
+  Each volume has a page: the first at the ISBN, the others at `/book/b…`,
+  linked to each other.
+
+Titles do not tell the two apart, because libraries word one book's title in
+different ways. The ISBN registries do: they hold one record per registered
+book, so two titles for one ISBN there are two books.
+
+Copies, wants and shelves still point at record ids. The marketplace API looks
+under every record of the book, so nothing had to be moved.
+
+## The numbers
+
+`book_numbers` in D1. `tools/d1/book-numbers.sql` gives one to each record that
+needs it, after every Worker deploy and every sync. Never drop the table: a
+number is never reused, and people share these links.
+
+## How a page is served
+
+GitHub Pages cannot answer for 430,000 addresses, so the API Worker sits in
+front of `/book/*` (`workers/search/page.js`) and writes the book into the
+site's own `index.html`: title, description, cover, canonical link, schema.org
+data and the record. Shared links preview, search engines see one page per
+book, and the app draws it without another request.
+
+This needs a route, set once in the Cloudflare dashboard and kept across
+deploys:
+
+> justbooks.store → Workers Routes → Add route
+> Route `justbooks.store/book/*`, Worker `jimbocho-search`, failure mode
+> "Fail open (proceed)"
+
+Without it, GitHub Pages answers with `404.html`, which is a copy of the app:
+the book still opens, but with status 404 and no preview. `publish-dir.sh`
+checks for this and lists books in the sitemap only when the route works, so
+run **Deploy site** once after adding it.
+
+## Other addresses
+
+- `/#/book/<record id>`, the address until Dec 2026, is changed to the new one
+  by the app. The server never sees what follows a `#`.
+- `/book/<record id>`, an ISBN-10 and an ISBN with hyphens redirect (301).
+
+Test: `npm run test:books`.

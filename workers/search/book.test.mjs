@@ -1,0 +1,133 @@
+// Book addresses: which records share a page, what each address answers, and
+// the page itself. Real SQLite, real schema. Run: npm run test:books
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import worker from './index.js';
+import { bookPage } from './page.js';
+import BookUrl from '../../site/book-url.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
+
+const db = new DatabaseSync(':memory:');
+for (const f of ['schema.sql', 'migrate.sql', 'indexes.sql', 'marketplace.sql']) db.exec(read('tools', 'd1', f));
+
+const stmt = (sql, params) => ({
+  bind: (...p) => stmt(sql, p),
+  all: async () => ({ results: db.prepare(sql).all(...params), meta: { rows_read: 0 } }),
+  first: async (col) => {
+    const row = db.prepare(sql).get(...params);
+    return !row ? null : col === undefined ? row : row[col];
+  },
+});
+const env = { DB: { prepare: (sql) => stmt(sql, []), batch: (list) => Promise.all(list.map((s) => s.all())) } };
+
+let rowid = 0;
+function add(id, isbn, title, more = {}) {
+  const r = { subtitle: '', parallel_title: '', authors: '', publisher: '', year: 2025, classification: '', series: '', cover: '', price: null, currency: '', ...more };
+  db.prepare(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, subtitle, parallel_title, authors, publisher, year, isbn, classification, language, series, ref, src, price, currency, cover)
+    VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'zh', ?, '', 0, ?, ?, ?)`)
+    .run(++rowid, id, id.split(':')[0], title, title, r.subtitle, r.parallel_title, r.authors, r.publisher, r.year, isbn, r.classification, r.series, r.price, r.currency, r.cover);
+}
+
+// One book, three records, no two titles alike.
+add('ncl-nbinet:9786267792230', '9786267792230', '徹底的信仰,根本的療癒', { authors: '楊定一', cover: 'https://books.google.com/c?a=1&b=2' });
+add('ncl-nbinet:9786267792230-2', '9786267792230', '徹底的信仰, 根本的療癒');
+add('ncl-2026:9786267792230', '9786267792230', '徹底的信仰,根本的療癒= Radical faith', { price: 600, currency: 'TWD', classification: '心理勵志' });
+// A set: two volumes registered under one ISBN, and a shop's record of it.
+add('3ook:0xabc', '9789888317851', '茶葉全書');
+add('hkpl-2017:2017-2', '9789888317851', '茶葉全書. 下');
+add('hkpl-2017:2017-1', '9789888317851', '茶葉全書. 上');
+// No ISBN; an id needing encoding; a title out to break the page.
+add('ncl-holdings:005345438', '', '舊書');
+add('ncl-nbinet:古文字-2013', '', '</script><b>"$&"</b>');
+add('hkpl-2025:1', '9789620701238', '香港文學史');
+db.exec(read('tools', 'd1', 'book-numbers.sql'));
+
+let failures = 0;
+function check(name, ok, got) {
+  if (!ok) failures++;
+  console.log((ok ? 'PASS' : 'FAIL') + ' — ' + name + (ok ? '' : '\n       got ' + JSON.stringify(got)));
+}
+const shell = async () => read('site', 'index.html');
+const get = async (p, method) => {
+  const res = await bookPage(new Request('https://justbooks.store' + p, { method: method || 'GET' }), env, shell);
+  return { status: res.status, to: res.headers.get('location'), html: await res.text() };
+};
+const api = async (p) => (await worker.fetch(new Request('https://api.test' + p), env, { waitUntil() {} })).json();
+const number = (id) => db.prepare('SELECT n FROM book_numbers WHERE id = ?').get(id)?.n;
+const at = (p) => 'https://justbooks.store/book/' + p;
+
+/* ---- one page per book */
+let d = await api('/api/record?key=9786267792230');
+check('records of one ISBN are one book', d.same.length === 3 && d.siblings.length === 0, d);
+check('the registry record represents it', d.row.id === 'ncl-2026:9786267792230', d.row);
+check('filled in from the others', d.row.authors === '楊定一' && d.row.price === 600 && !!d.row.cover, d.row);
+d = await api('/api/record?key=ncl-nbinet:9786267792230-2');
+check('any of its records leads to the same address', d.path === '9786267792230', d.path);
+
+d = await api('/api/record?key=9789888317851');
+check('a set: the first volume has the ISBN', d.row.id === 'hkpl-2017:2017-1', d.row);
+check('and the unnumbered record of the set', d.same.length === 2 && d.same[1].id === '3ook:0xabc', d.same);
+const vol2 = 'b' + number('hkpl-2017:2017-2');
+check('the other volume has its own number', d.siblings.length === 1 && d.siblings[0].path === vol2, d.siblings);
+d = await api('/api/record?key=' + vol2);
+check('which opens it, and links back', d.row.id === 'hkpl-2017:2017-2' && d.siblings[0].path === '9789888317851', d);
+
+/* ---- numbers */
+check('no number where the ISBN is enough', number('hkpl-2025:1') === undefined);
+const before = number('ncl-holdings:005345438');
+db.exec("DELETE FROM books WHERE id = 'ncl-nbinet:9786267792230-2'");
+add('ncl-holdings:new', '', '新紀錄');
+db.exec(read('tools', 'd1', 'book-numbers.sql'));
+check('numbers stay put when run again', number('ncl-holdings:005345438') === before);
+check('and are not reused', number('ncl-holdings:new') === Math.max(...db.prepare('SELECT n FROM book_numbers').all().map((r) => r.n)));
+
+/* ---- search rows */
+d = await api('/api/search?ids=hkpl-2025:1,hkpl-2017:2017-2,ncl-holdings:005345438,hkpl-2017:2017-1&held=off');
+const paths = Object.fromEntries(d.rows.map((r) => [r.id, r.path]));
+check('search results carry their address', paths['hkpl-2025:1'] === '9789620701238' &&
+  paths['hkpl-2017:2017-2'] === vol2 && paths['hkpl-2017:2017-1'] === '9789888317851' &&
+  paths['ncl-holdings:005345438'] === 'b' + before, paths);
+
+/* ---- the page */
+let r = await get('/book/9786267792230');
+check('a book page', r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('9786267792230') + '" />'), r.status);
+check('title, preview and cover', /<title>徹底的信仰[^<]*— 義守書店<\/title>/.test(r.html) &&
+  r.html.includes('property="og:image" content="https://books.google.com/c?a=1&amp;b=2"') &&
+  r.html.includes('property="og:url" content="' + at('9786267792230') + '"'));
+check('the record is in the page', JSON.parse(/id="book-data">([^]*?)<\/script>/.exec(r.html)[1]).path === '9786267792230');
+check('schema.org', JSON.parse(/ld\+json">([^]*?)<\/script>/.exec(r.html)[1]).isbn === '9786267792230');
+for (const [from, to] of [
+  ['978-626-7792-23-0', '9786267792230'],
+  ['9786267792230/', '9786267792230'],
+  ['ncl-nbinet%3A9786267792230', '9786267792230'],
+  ['ncl-holdings:005345438', 'b' + before],
+  ['9620701232', '9789620701238'],
+]) {
+  r = await get('/book/' + from);
+  check(from + ' moves to ' + to, r.status === 301 && r.to === at(to), r);
+}
+r = await get('/book/b' + number('ncl-nbinet:古文字-2013'));
+check('a hostile title stays text', r.status === 200 && !r.html.includes('<b>"') && r.html.includes('&lt;/script&gt;&lt;b&gt;&quot;$&amp;&quot;'), r.status);
+r = await get('/book/9789999999999');
+check('an unknown book is a 404 that still opens the app', r.status === 404 && r.html.includes('app.js') && r.html.includes('noindex'), r.status);
+r = await get('/book/%E0%A4%A');
+check('a broken address is a 404', r.status === 404, r.status);
+r = await get('/book/9786267792230', 'HEAD');
+check('HEAD', r.status === 200 && r.html === '', r);
+const down = { DB: { prepare() { throw new Error('D1 is down'); } } };
+let res = await bookPage(new Request(at('9786267792230')), down, shell);
+check('a database fault is a 503 with the app', res.status === 503 && (await res.text()).includes('app.js'), res.status);
+
+/* ---- before the numbers table exists */
+db.exec('DROP TABLE book_numbers');
+d = await api('/api/record?key=ncl-holdings:005345438');
+check('without numbers, the id is the address', d.path === 'ncl-holdings:005345438', d);
+check('BookUrl.href falls back the same way', BookUrl.href({ id: 'ncl-holdings:005345438' }) === '/book/ncl-holdings:005345438');
+
+console.log(failures ? '\n' + failures + ' failed' : '\nall passed');
+process.exit(failures ? 1 : 0);
