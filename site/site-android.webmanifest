@@ -35,8 +35,8 @@
       "purpose": "any"
     },
     {
-      "src": "icons/icon-maskable-332.png",
-      "sizes": "332x332",
+      "src": "icons/launcher-250.png",
+      "sizes": "250x250",
       "type": "image/png",
       "purpose": "maskable"
     },

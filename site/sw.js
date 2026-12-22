@@ -56,6 +56,7 @@ var SHELL = [
   'install.js',
   'site.webmanifest',
   'site-android.webmanifest',
+  'site-android-hd.webmanifest',
   'data/manifest.json',
   'data/firstpage.json',
   'favicon.png',
