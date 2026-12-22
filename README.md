@@ -64,9 +64,9 @@ series, category, ISBN and registration number. Chinese queries work without spa
 hits) and so do partial words. All terms must match; matches are highlighted.
 Pasting a full ISBN finds that book directly.
 
-**Filter** by dataset, language, category, publisher, year, quarterly release,
-availability and whether a record carries an ISBN. Counts update against the
-other active filters, so options never lead to zero results.
+**Filter** by language, category, publisher, year, availability and whether a
+record carries an ISBN. Counts update against the other
+active filters, so options never lead to zero results.
 
 **Every view is a URL.** Searches, filters and sort live in the address bar, and
 each book has a permalink — both are shareable and survive a reload.
@@ -86,7 +86,7 @@ friendly, works down to phone width.
 | Physical description | Raw string plus parsed page count and dimensions |
 | Category, notes | Source columns |
 | Price, availability | Parsed amount + currency; "Unpriced"/非賣品 recorded as not for sale |
-| Registration number, catalogue serial, source file, release | Provenance for every record |
+| Registration number, catalogue serial, source file, release | Provenance for every record; only the registration number is shown |
 | **Description** | *Derived* — composed from the catalogue fields, in the record's own language |
 | **Copyright** | *Derived* — publisher plus year of publication |
 | **Cover** | *Not in the dataset* — resolved by ISBN at render time |
@@ -273,7 +273,9 @@ npm run import -- --file examples/sample-books.csv --id sample-shelf --title "Sa
 ```
 
 The site picks up new datasets on reload — nothing to rebuild. Multiple datasets
-coexist, and a **Dataset** filter appears once there is more than one.
+coexist, but readers see one catalogue: the site does not name or filter by
+dataset. Data that needs a credit gets it under 資料來源 on the about page
+(`creditsHtml()` in `site/app.js`).
 
 ### A note on fetching
 
