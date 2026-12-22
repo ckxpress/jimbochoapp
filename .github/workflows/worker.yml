@@ -98,6 +98,8 @@ jobs:
           # before the deploy so the new code never meets a missing table.
           npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/marketplace.sql
           npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/book-numbers.sql
+          node --no-warnings tools/d1/rename-email-names.mjs > /tmp/rename.sql
+          npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=/tmp/rename.sql
           cd workers/search
           npx -y wrangler@4 deploy \
             --var "FIREBASE_PROJECT_ID:${FIREBASE_PROJECT_ID}" \
