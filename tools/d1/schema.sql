@@ -1,10 +1,8 @@
 -- 神保町 search database, for Cloudflare D1.
 --
 -- Only what answering a query needs: the browse columns and the search index.
--- The `docs` blob — 124 MB of deflated full records — stays in R2 and is still
--- read by the book page over range requests, which costs 8 requests and about
--- a second. Leaving it out keeps this under D1's 500 MB free-tier ceiling with
--- room for the catalogue to grow.
+-- The `docs` blobs for the book page are loaded separately by sync.js, because
+-- with them the database is past D1's 500 MB free-plan ceiling. See docs.sql.
 --
 -- The schema mirrors tools/build-sqlite.js so the same SQL answers both, and
 -- so the client's mapSqlRow() needs no new shape.
@@ -12,6 +10,9 @@
 DROP TABLE IF EXISTS facet_counts;
 DROP TABLE IF EXISTS books_fts;
 DROP TABLE IF EXISTS books;
+-- Keyed by the rowids of `books`, which a fresh import renumbers, so keeping it
+-- would attach details to the wrong books. The next sync reloads it.
+DROP TABLE IF EXISTS docs;
 
 CREATE TABLE books (
   rowid INTEGER PRIMARY KEY,

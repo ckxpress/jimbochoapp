@@ -38,6 +38,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { makeReader, PAGE } = require('./remote.js');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -78,6 +79,15 @@ const PER_CHUNK = 500;      // statements per chunk file
 // A plan bigger than this is not an incremental sync; it is a re-import
 // wearing one. Stop and say so rather than spending a week of quota.
 const SANE_WRITES = 600000;
+
+// The book-page details are about 125 MB, which takes D1 past the free plan's
+// 500 MB per database — and a full database refuses every write, marketplace
+// orders included. So they are loaded only when told the account is on
+// Workers Paid. Leave it on afterwards: off means they stop being updated.
+const WITH_DOCS = process.env.D1_DOCS === '1';
+// Per INSERT, kept under D1's 100 KB statement cap, and per chunk file.
+const DOC_STATEMENT_BYTES = 80000;
+const DOC_CHUNK_BYTES = 1500000;
 
 // Books people add on the site; see isCommunity() below.
 const COMMUNITY = 'community';
@@ -120,7 +130,9 @@ async function main() {
   const plan = diffBooks(local, remote);
   const facets = diffFacets(readRemoteFacets(), readLocalFacets());
 
-  report(plan, facets, remote);
+  const docs = WITH_DOCS ? diffDocs(plan, remote, readRemoteDocs(), readLocalDocHashes()) : null;
+
+  report(plan, facets, remote, docs);
 
   if (DRY) {
     console.log('\n--dry: nothing written.');
@@ -134,7 +146,7 @@ async function main() {
     process.exit(1);
   }
 
-  write(plan, facets);
+  write(plan, facets, docs);
 }
 
 /* ---------------------------------------------------------------- reading */
@@ -213,6 +225,47 @@ function readLocalFacets() {
   return map;
 }
 
+/** rowid -> hash for every detail blob D1 holds; empty before the first load. */
+function readRemoteDocs() {
+  const map = new Map();
+  if (!reader.query("SELECT name FROM sqlite_master WHERE name = 'docs'").rows.length) return map;
+  let after = -1;
+  for (;;) {
+    // Two short columns, so a page can be far larger than one of `books`.
+    const rows = reader.query(
+      'SELECT rowid, hash FROM docs WHERE rowid > ' + after + ' ORDER BY rowid LIMIT 50000'
+    ).rows;
+    if (!rows.length) return map;
+    for (const r of rows) map.set(r.rowid, r.hash);
+    after = rows[rows.length - 1].rowid;
+  }
+}
+
+/** Hands every local detail blob to `each(id, hex)`, a page at a time. */
+function eachLocalDoc(each) {
+  let after = -1;
+  for (;;) {
+    const rows = localJson(
+      'SELECT b.rowid, b.id, hex(d.doc) AS doc FROM books b JOIN docs d ON d.rowid = b.rowid' +
+      ' WHERE b.rowid > ' + after + ' ORDER BY b.rowid LIMIT ' + PAGE
+    );
+    if (!rows.length) return;
+    for (const r of rows) each(r.id, r.doc);
+    after = rows[rows.length - 1].rowid;
+  }
+}
+
+/* Of the text rather than the blob: a new zlib may deflate the same record to
+ * different bytes, which would rewrite the whole table for nothing. */
+function readLocalDocHashes() {
+  const byId = new Map();
+  eachLocalDoc((id, hex) => {
+    const text = zlib.inflateRawSync(Buffer.from(hex, 'hex'));
+    byId.set(id, crypto.createHash('sha1').update(text).digest('base64').slice(0, 16));
+  });
+  return byId;
+}
+
 function facetKey(r) {
   return JSON.stringify([r.scope, r.facet, r.value]);
 }
@@ -284,6 +337,20 @@ function diffBooks(local, remote) {
   return { inserts, updates, deletes, writes, byColumn };
 }
 
+/** Planned against the rowids `books` will have once `plan` is applied. */
+function diffDocs(plan, remote, held, local) {
+  const rowids = new Map(plan.inserts.map((i) => [i.row.id, i.rowid]));
+  const sets = new Map();
+  const wanted = new Set();
+  for (const [id, hash] of local) {
+    const rowid = rowids.has(id) ? rowids.get(id) : remote.byId.get(id).rowid;
+    wanted.add(rowid);
+    if (held.get(rowid) !== hash) sets.set(id, { rowid, hash });
+  }
+  const dels = [...held.keys()].filter((rowid) => !wanted.has(rowid));
+  return { sets, dels, writes: sets.size + dels.length };
+}
+
 /* The Worker keeps the community dataset's own count current as books are
  * added and hidden; the whole-catalogue total is summed from these rows. */
 function isCommunityFacet(k) {
@@ -309,7 +376,8 @@ function lit(v) {
   return "'" + String(v).replace(/'/g, "''") + "'";
 }
 
-function report(plan, facets, remote) {
+function report(plan, facets, remote, docs) {
+  const writes = plan.writes + facets.writes + (docs ? docs.writes : 0);
   const line = (k, v) => console.log('  ' + k.padEnd(28) + String(v).padStart(12));
   console.log('\nPlan');
   line('books inserted', plan.inserts.length.toLocaleString());
@@ -320,8 +388,10 @@ function report(plan, facets, remote) {
   line('books deleted', plan.deletes.length.toLocaleString());
   line('facet counts changed', facets.sets.length.toLocaleString());
   line('facet counts removed', facets.dels.length.toLocaleString());
+  if (docs) line('book details written', docs.sets.size.toLocaleString());
+  if (docs) line('book details removed', docs.dels.length.toLocaleString());
   console.log('  ' + '-'.repeat(40));
-  line('estimated writes', (plan.writes + facets.writes).toLocaleString());
+  line('estimated writes', writes.toLocaleString());
   line('rows read to plan it', remote.reads.toLocaleString());
   if (plan.byColumn && plan.byColumn.size) {
     console.log('\n  What moved, by the number of rows each column accounts for:');
@@ -332,20 +402,21 @@ function report(plan, facets, remote) {
     if (ranked.length > 8) console.log('    … and ' + (ranked.length - 8) + ' more');
   }
 
-  const days = (plan.writes + facets.writes) / 100000;
+  const days = writes / 100000;
   console.log('\n  ' + (days <= 1
     ? 'Fits inside one day of the free write allowance.'
     : days.toFixed(1) + ' days of the free write allowance — sync.sh is resumable.'));
 }
 
-function write(plan, facets) {
+function write(plan, facets, docs) {
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
 
   const chunks = [];
-  const emit = (kind, statements) => {
-    for (let i = 0; i < statements.length; i += PER_CHUNK) {
-      const part = statements.slice(i, i + PER_CHUNK);
+  const emit = (kind, statements, perChunk) => {
+    const size = perChunk || PER_CHUNK;
+    for (let i = 0; i < statements.length; i += size) {
+      const part = statements.slice(i, i + size);
       const name = kind + '-' + String(chunks.length).padStart(4, '0') + '.sql';
       fs.writeFileSync(path.join(OUT, name), part.join('\n') + '\n');
       chunks.push({ file: name, kind: kind, statements: part.length });
@@ -402,6 +473,7 @@ function write(plan, facets) {
       lit(scope) + ', ' + lit(facet) + ', ' + lit(value) + ', ' + s.n + ');');
   }
   emit('facets', facetStatements);
+  if (docs && docs.writes) emitDocs(docs, emit);
 
   fs.writeFileSync(
     path.join(OUT, 'plan.json'),
@@ -410,11 +482,45 @@ function write(plan, facets) {
       database: DB_NAME,
       books: { inserted: plan.inserts.length, updated: plan.updates.length, deleted: plan.deletes.length },
       facets: { changed: facets.sets.length, removed: facets.dels.length },
-      estimatedWrites: plan.writes + facets.writes,
+      estimatedWrites: plan.writes + facets.writes + (docs ? docs.writes : 0),
       chunks: chunks,
     }, null, 2) + '\n'
   );
 
   console.log('\n  ' + chunks.length + ' chunk files → build/d1/sync');
   console.log('  Apply them with: sh tools/d1/sync.sh ' + DB_NAME);
+}
+
+/** Last, so a book's row is in place before its details are. */
+function emitDocs(docs, emit) {
+  emit('docs', [fs.readFileSync(path.join(__dirname, 'docs.sql'), 'utf8').trim()]);
+  emit('docs', docs.dels.map((rowid) => 'DELETE FROM docs WHERE rowid = ' + rowid + ';'));
+
+  let values = [];
+  let bytes = 0;
+  let chunkBytes = 0;
+  let statements = [];
+  const endStatement = () => {
+    if (values.length) statements.push('INSERT OR REPLACE INTO docs (rowid, hash, doc) VALUES ' + values.join(',') + ';');
+    values = [];
+    bytes = 0;
+  };
+  const endChunk = () => {
+    endStatement();
+    emit('docs', statements, statements.length || 1);
+    statements = [];
+    chunkBytes = 0;
+  };
+  eachLocalDoc((id, hex) => {
+    const set = docs.sets.get(id);
+    if (!set) return;
+    const value = '(' + set.rowid + ',' + lit(set.hash) + ",X'" + hex + "')";
+    if (value.length > 99000) throw new Error(id + ": details are too close to D1's 100 KB statement cap");
+    if (bytes + value.length > DOC_STATEMENT_BYTES) endStatement();
+    values.push(value);
+    bytes += value.length;
+    chunkBytes += value.length;
+    if (chunkBytes >= DOC_CHUNK_BYTES) endChunk();
+  });
+  endChunk();
 }

@@ -24,7 +24,7 @@ import { handleMarket } from './market.js';
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-21b';
+const VERSION = '2026-12-22';
 
 const PAGE_MAX = 60;
 
@@ -144,6 +144,16 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsFor(request) });
+    }
+    if (url.pathname === '/api/record') {
+      try {
+        const id = url.searchParams.get('id') || '';
+        return json({ ...(await bookRecord(env, id)), v: VERSION }, 200, {
+          'cache-control': 'public, max-age=300',
+        });
+      } catch (err) {
+        return json({ error: String(err && err.message || err), v: VERSION }, 500);
+      }
     }
     if (url.pathname !== '/api/search') {
       const cors = corsFor(request);
@@ -365,6 +375,32 @@ export async function booksByIds(env, ids) {
     out.push(...(res.results || []));
   }
   return out;
+}
+
+/**
+ * Everything a book page shows, in one round trip: the row, the deflated
+ * detail blob as hex, and the other records sharing its ISBN.
+ *
+ * `doc` is null until tools/d1/sync.js has loaded the `docs` table, which
+ * waits for the paid plan (see D1_DOCS there). The browser then reads the
+ * detail from the file in R2, as it always did.
+ */
+export async function bookRecord(env, id) {
+  const all = (sql, ...params) => env.DB.prepare(sql).bind(...params).all().then((r) => r.results || []);
+  const [rows, docs, siblings] = await Promise.all([
+    all('SELECT ' + COLUMNS + ' FROM books b WHERE b.id = ?', id),
+    all('SELECT hex(d.doc) AS doc FROM books b JOIN docs d ON d.rowid = b.rowid WHERE b.id = ?', id)
+      .catch((err) => {
+        if (/no such table/.test(String(err && err.message))) return [];
+        throw err;
+      }),
+    all(
+      'SELECT ' + COLUMNS + " FROM books b WHERE b.isbn = (SELECT isbn FROM books WHERE id = ? AND isbn <> '')" +
+        ' AND b.id <> ? ORDER BY b.dataset, b.zh_first, b.title_display LIMIT 200',
+      id, id
+    ),
+  ]);
+  return { row: rows[0] || null, doc: docs.length ? docs[0].doc : null, siblings };
 }
 
 export async function page(env, where, sort, limit, offset) {
