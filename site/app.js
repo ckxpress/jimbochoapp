@@ -218,6 +218,7 @@
         el.brandSub.textContent =
           fmt(totalBooks) + ' 筆書目 · ' + manifest.datasets.length + ' 個資料集';
         route();
+        endSplash();
       })
       .catch(function (err) {
         el.count.textContent = '';
@@ -228,7 +229,13 @@
           escapeHtml(err.message) +
           '</p><p>請在專案資料夾執行 <code>npm run import</code>，然後重新載入。</p>';
         el.brandSub.textContent = '沒有資料';
+        endSplash();
       });
+  }
+
+  /** Lifts the installed app's loading screen (see index.html), if it is up. */
+  function endSplash() {
+    if (window.endSplash) window.endSplash();
   }
 
   function loadShards() {
@@ -4911,6 +4918,13 @@
     var light = document.getElementById('tc-light');
     var dark = document.getElementById('tc-dark');
     if (!light || !dark) return;
+    // The loading screen is dark in either theme; it asks again when it ends.
+    if (document.documentElement.classList.contains('splash')) {
+      document.addEventListener('splashend', function () {
+        syncThemeColor(localStorage.getItem('theme'));
+      }, { once: true });
+      return;
+    }
     var forced = theme === 'dark' || theme === 'light' ? THEME_COLOR[theme] : null;
     light.setAttribute('content', forced || THEME_COLOR.light);
     dark.setAttribute('content', forced || THEME_COLOR.dark);

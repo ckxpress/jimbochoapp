@@ -26,6 +26,104 @@
     <meta name="apple-mobile-web-app-title" content="義守書店" />
     <meta name="application-name" content="義守書店" />
 
+    <!-- Loading screen of the installed app, in three layers:
+         1. Android paints its own from the manifest: icon on background_color.
+            A site cannot draw on that one.
+         2. iOS shows the matching image below, picked by exact screen size and
+            saved when the app is added to the home screen.
+         3. #splash in the body takes over from either as soon as the page can
+            paint, and app.js removes it once the first view is up.
+         The images are screenshots of #splash: after changing it, run
+         `node tools/build-splash.js`. -->
+    <style>
+      #splash { display: none; }
+      .splash #splash {
+        --h: var(--screen, 100vh); --u: min(31vw, var(--h) * .155);
+        display: block; position: fixed; inset: 0; z-index: 100;
+        background: #131313; fill: #f9f9f9; transition: opacity .3s;
+      }
+      .splash-out #splash { opacity: 0; }
+      #splash svg { position: absolute; }
+      #splash .sp-name { width: var(--u); right: 9vw; top: calc(var(--h) * .1 - var(--bar, 0px)); }
+      /* Ends level with 店. On a wide window it stays near the name. */
+      #splash .sp-line {
+        width: calc(var(--u) * .27);
+        left: max(12vw, 91vw - var(--u) * 4);
+        top: calc(var(--h) * .1 - var(--bar, 0px) + var(--u) * 4.227);
+        transform: translateY(-100%);
+        /* The face is hairline-thin; at this size it needs a little more. */
+        stroke: #f9f9f9; stroke-width: 12;
+      }
+      @media (prefers-reduced-motion: reduce) { .splash #splash { transition: none; } }
+    </style>
+    <script>
+      // Installed app only, and once per launch, not on every page load.
+      (function () {
+        var root = document.documentElement;
+        var ios = navigator.standalone === true;
+        var app = ios || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+        try {
+          if (!app || sessionStorage.getItem('splashed')) return;
+          sessionStorage.setItem('splashed', '1');
+        } catch (e) { return; }
+        // The iOS image covers the status bar and the page starts below it,
+        // so measure from the whole screen or the words jump at the handover.
+        var bar = screen.height - innerHeight;
+        if (ios && bar > 0 && bar < 80) {
+          root.style.setProperty('--screen', screen.height + 'px');
+          root.style.setProperty('--bar', bar + 'px');
+        }
+        root.classList.add('splash');
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', '#131313');
+        var began = Date.now();
+        window.endSplash = function () {
+          window.endSplash = function () {};
+          // Long enough to read as a screen rather than a flicker.
+          setTimeout(function () {
+            root.classList.add('splash-out');
+            setTimeout(function () {
+              root.classList.remove('splash', 'splash-out');
+              document.dispatchEvent(new Event('splashend'));
+            }, 300);
+          }, Math.max(0, 900 - (Date.now() - began)));
+        };
+        // A slow or broken load must not leave the reader stuck here.
+        setTimeout(function () { window.endSplash(); }, 8000);
+      })();
+    </script>
+    <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/640x1136.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/750x1334.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1242x2208.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1125x2436.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/828x1792.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1242x2688.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1170x2532.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1284x2778.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1179x2556.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1290x2796.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1206x2622.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1260x2736.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/1320x2868.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1488x2266.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2266x1488.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1536x2048.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2048x1536.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1620x2160.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2160x1620.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1640x2360.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2360x1640.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1668x2224.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1112px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2224x1668.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1668x2388.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2388x1668.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1210px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/1668x2420.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 834px) and (device-height: 1210px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2420x1668.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/2048x2732.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2732x2048.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/2064x2752.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 1032px) and (device-height: 1376px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="splash/2752x2064.png" />
+
     <script defer src="install.js"></script>
 
     <!-- Cloudflare Web Analytics. No cookies, no cross-site identifiers, no
@@ -62,6 +160,12 @@
     <meta name="twitter:image" content="https://justbooks.store/icons/icon-512.png" />
   </head>
   <body>
+    <!-- 義守書店 is the shop's own lettering, restacked from its artwork; the
+         line is outlined from 文青體 (the M+ based 超極細ゴシック). Paths, so no font has to load first. -->
+    <div id="splash" role="img" aria-label="義守書店　因為義，所以守。">
+      <svg class="sp-name" aria-hidden="true" viewBox="0 0 366 1547"><path d="M112 289c0 3 6 2 7 2 2-1 3-7 1-7q-3 0-5 4zm135-42c-7 0-15-2-14 8 0 10 6 24 11 32 2 4 6 10 10 6l9-12q7-7 15-12 6-6 14-7c6-1 7 2 11 4s15 7 17 12-6 10-10 11c-11 6-22 7-33 15l-7 6c-2 3 2 5 4 6l13 4c8 2 26 4 32 1 7-2 20-14 24-20l2-6 5-5q3-6 9-5c7 3 0 8-2 12-3 5-4 24-3 30 1 9 7 9 4 20-3 8-9 9-17 11l-24 2q-24 3-47-7l-28-20q-6-3-10 0l-25 15q-17 10-33 17-7 5-12 0-4-5 2-8l28-17 24-17 6-7q0-5-4-10-6-10-9-24c-2-7-4-26-8-32-4-5-13-2-18-2h-22q-8-1-8 7c-1 6-1 18 8 18l21-6 9-1c4 2 1 6-1 8-3 4-11 5-16 6-7 3-20 8-21 16v41q0 7-4 13l-7 6q-6 8-15 12-14 3-22-7-6-10-16-15l-14-1q-7-3-3-8l8-4 8 2 6-1h15c7 0 6-8 10-11l3-1-1-7-3-1c-2-3 1-8-4-8l-12 2q-21 5-41 15-7 5-16 6-9 0-14-8c-5-5-14-14-6-20 5-4 18-2 24-3q25-3 49-12c8-2 19-2 21-11l-1-21c-1-4-6-2-9-2l-55 1-1-1-6 1c-5 1-14 2-19 1q-9-1-10-9 0-6 5-9c6-3 18 2 25 3l14 1 43-1 8-1c8-2 8-11 7-18-1-13-10-8-19-8l-11 1-3-1q-4-1-7 1l-52 1c-4 0-7 2-11-2l-4-8q3-5 9-8c9-5 21-3 31-3q37-1 73-7 15-2 27-9l3-2c3-2 13-2 17-2q4 3 6 8l5 8c3 3 6 3 5 8q0 5-5 6l-27 6q-5 1-5 5l1 18q1 6 7 6h23c6 0 14 1 18-5q4-9 3-18l1-30q0-14 12-11l12 4 11 2q4 2 4 7c0 3-5 8-6 11l-1 8-3 7c-2 7-2 20 6 23h26l5-2h21l12 2q12 1 21-8c5-5 14-17 22-10 3 4 11 15 12 20q2 4-1 6c-6 7-14 3-21 2h-28l-5 1-2-2-7 2h-44l-3-4z"/><path d="m63 116-7 1h-8l-3-1-1 1q-7 3-11-4-5-5 1-10 3-3 7-2l7 2 31 2q37 3 74 2l3 1h4l2-2 2 1 3-1 5-1c5-5 2-22 3-29l-1-1c-3-6-13-2-18-3l-2-3-5 3-20 1h-13l-2-1h-8l-2 1-17 1c-3 0-2-3-6-3l-5 3H63l-5-2-17 2-3 1-21 1C5 75 0 52 16 54l19 4 52 1h8l3 2h5q0-2 2-2h27l5 3q2-2 1-6l1-3c0-7-6-9-10-13l-14-14q-4-2-4-7 2-8 11-7c10-2 11 1 20 4l13 3c4 1 14 9 17 12q3 5 4 11-1 5-5 9c-1 2-3 8 0 8h33l7-2c4-2 8-12 11-16q8-15 20-28c13-15 28 1 41 6 10 8-5 13-11 15-8 4-29 12-34 19q-2 3 2 4l21-2 46-2q5 0 9-3l7-9c3-1 13 0 16 2q5 3 8 7c2 2 9 10 9 13 1 4-3 10-7 10q-6 1-10-3c-15-6-35-2-51-2l-3-1q-6-1-13 2l-58 2q-4 0-4 3v27q3 4 7 3h50q9 1 17-4c6-4 7-5 15-5l8 5q9 3 14 10 1 6-5 5c-8 1-10-1-16-2l-9-1q-31 2-63 2l-9 1q-5-1-8 1l-1 8c-1 4-3 14-2 18q3 2 8 1l41 3 21 1c6-2 7-4 14-4 5 1 14 3 18 1l16-12q7-3 13 3c3 2 14 12 16 16q3 5-2 9c-5 3-19-1-25-2l-25-2h-3l-5-4c-5-2-6 2-10 3l-51 1h-14l-21-2-21 4-14-2h-20l-33 1H97l-2-1-3 2H76l-40 1c-8 1-17 7-24 0q-3-5 0-8l6-10c4-4 7 0 11 1h7l9 3q16 3 31 1h17l12 1h4l1-1 14-1 28-1h17q4 0 4-3c2-2 2-12 2-16-1-12-9-9-18-9q-42 2-84 1z"/><path d="m255 174 8 2 12 1c11 0 29 5 39 10s1 16-3 23c-4 5-8 11-15 10q-7-3-10-10c-4-6-18-18-26-22q-5-1-9-5l1-8z"/><path fill="#131313" d="m112 289 3-1q2-4 5-4c2 0 1 6-1 7-1 0-7 1-7-2"/><path d="M41 508q9 0 23-8l2-2v-4q-1-5 4-12l3-3 1-1 6-6 6-1h10l16-1q4 0 7-2l6-2q4 0 7 2l9 2 58 1h56l11-3h2l4 3h24q6 0 8 5v5l1 6v11l-2 7q-3 6 5 7h6l3-1h3l15-1h8q9 0 17-3c3-4 3-20 0-24q-5-5-6-11l-1-1-2-3-1-1q-5-7-4-12v-3q0-3-4-7l-4-4-5-5h-6l-2 1-2 7-3 3-2 3q-5 5-9 6-10 2-21 2h-6l-28-1h-3l-18-1h-2l-8-2-3-5-1-1-1-1-4-6-1-11v-20l1-11v-2h-9l-20 1q-18 3-20 10-2 9-1 20l1 6v14c-1 8-7 8-9 8h-9l-15 1-16 1h-3l-1 1h-3l-2-1q-11 1-22-5l-6-5c-7-6-6-15-5-20v-13l-6-7h-1l-3 2-4 6v3q1 6-5 14l-1 1-1 1v2l-2 6-4 5-6 6q-7 9-18 17-4 4-6 9-2 17 4 23 7 6 19 5"/><path d="m136 647-5-12-7-8-9-9-3-3-2-3-1-1-2-1-1-1-1-1q-3-3-7-3-5-2-8 1v3l6 8 2 9v20l-1 27v1q6 6 15 5h4l2-1 10-10q6-4 9-11 1-5-1-9z"/><path d="M214 707v4c-4 3-13 10-8 5q3-5 3-11 1-2 3 0Zm135-142-1-1-2-2q-4-6-11-10l-5-1h-2l-2 2-1 2-1 1-11 11-2 1-3 1h-2l-30-1h-12c-6 1-15-3-15-7q-1-6-6-11-3-6 0-14l2-5q4-9-4-13h-1l-26-9-3-1q-5 0-7 3l-1 1-1 26v25q-1 7-7 4l-6-1h-12l-54-1h-16c-5 0-10 3-14 0h-1q-11-3-23-1l-23 1-20 1h-5l-5-1q-6 0-9 4l-2 2c-3 2-4 0-3 5v1q0 4 5 3h37l3-1v-1l1-1h3l3 2q0 2 3 1h38l9-2h26l26 1 26 2 7-1h3l14 2q4 5 3 12v96q-2 9-6 11l-1 1v3q-2 11-13 12h-11q-10 1-18 5-4 2-2 6l10 9 8 8 2 3 4 4 3 3q3 4 14 7h11l5-6 1-2h1l2-3 2-1 2-2q8-9 12-23l2-4v-1q5-6 5-14l-1-39v-74l2-12h20l4-4 2 1 2 2q3 2 6 1h13l23 1h45q7-1 5-8c-3-5-8-2-14-9"/><path d="m264 847-1 13c-3 6-11 6-16 6l-32 2c-7 0-20 2-25-4-4-3-3-13-2-18 1-7 4-15 11-16h24l5-1q7-1 13 2h18c10-1 6 10 5 16m-5 44v3c-1 11 0 16-12 21l-5 1h-49q-6 0-6-6v-13l1-14 1-6 48-1q3 3 8 4c8 1 16 0 14 11m-55 165 26 1 6 3 9 4c9 5 10 15 3 22q-3 4-7 4H108c-4-3-2-10-2-14v-9q-1-8 5-8l4-1c21-6 63-2 89-2m53 81 6-3v2l-1 3-3 4-6-2-2-1zm-14-7-1 1-7 1c-11 2-33 4-48 4l-66-2q-5 1-9-2-7-8-5-17l1-4v-11c3-3 10-1 13-1 16 2 95-1 108-1h11q4 1 5 5v11q1 8-2 16m115-268q-9-8-22-6l-20 3q-7 0-14 3c-5 1-17 0-16-8-2-18 11-19 1-35-4-13-8-10-18-15-6-5-10-12-18-6-15 11-18 18-38 16l-17-1q-5 0-6-5c-2-7 1-16-6-20q-10-3-22-1-5 2-4 8c0 7 2 20-8 20h-14c-3 0-11-2-14 0h-5v1l-5-1h-7l-34-1q-9 1-10 10-1 6 2 9h6l9-1c5 0 9-4 14-4q8 1 15 4h5l5-2 1 1 2 1 30 1 4 1c5 1 3 15 4 19 1 13-19 14-28 15q-13 3-24-1l-21-2-41-1-36-1-6 2q-2 4 1 7 4 4 11 4l131 1 7 1q6 4 5 10 3 10-2 21-5 3-11 2h-29q-37 1-75-2-9 2-6 11 5 3 11 3 10 1 22-2l36 1h17c10 1 30-3 35 8 2 4 2 19-1 22-4 4-11 1-16 2-12 4-13 11-26 4l-31-2H64c-6 1-14-1-20 2-7 2-8 9-2 13q8 3 18 1l18-1 5 1h3l2-2 11 2h30l12 1 15 8c4 6-1 14-7 17l-14 1H99c-19-9-22-1-41 0H35c-5 1-10-3-15 0-3 2-10 8-7 13l7 3h15l13-1h19l4-1 2 1v1h11q33-4 65-3l5 2q3 2 2 5l-1 14c0 7-7 6-12 8q-6 4-12 3l-18-5c-8-2-13-11-21-13q-13-3-18 11v13l3 47 5 46 5 6c5 4 16 5 21 0 9-9 30-4 42-4l35 2h22l19-3q9 0 17 4 11 4 21 1 10-5 9-16 1-10-2-18c-2-11 5-52 3-64q-2-15-14-23c-12-6-20 11-31 11l-23 1c-6-1-16 2-15-6l1-18q1-4 5-4l5-2v1h64l1-1 4 1 20-1q11-1 21 5l21 2 21 1c11-5-3-15-8-20-5-4-5-14-12-16q-6 0-9 6c-5 5-13 12-20 11h-29q-6 2-13 0-14 3-26 0h-13c-9 3-19 0-28 0l-4-2-2-5v-13l1-5q0-3 4-3c2-2 10 0 12-1h22l2-1 1-1 2 2 32 1 19-1 4-1 5 1h10l16 1q8 3 14-1 2-2 1-5l-1-1-6-4-4-7q-8-6-16-2l-5 2-3 1-6 2-14 2h-19l-31-1-30-2c-4-1-3-11-4-15q-7-14 8-14c16 4 14-1 28 0l26-2q8 1 14-3c9-8 1-14 12-32q4-13 16-10h46c5-1 12 1 15-4 2-7 1-7-3-13"/><path d="M356 1231c-4-9-14-17-24-10-9 6-16 16-27 17l-34 1h-10l-3 1h-1l-4-2q-14-1-18-18c-2-10 1-32-2-34-6-3-18-4-26-3-11 0-18 0-17 10 2 12 8 26 4 35l-2 5h-1l-1 2v1h-3l-10 2c-20 3-41-1-61-1-7 1-12 5-19 4q-6-2-11-8c-7-5-17-14-25-8-8 7-6 41-6 52l2 122-1 18-6 18-6 30q-8 35-33 61-5 4-8 11l2 6 5 2q5 0 10-4 28-24 41-58c15-33 30-77 25-113-4-31 7-60 2-90q-2-12 6-19l2-2 8-3c10-4 20-2 32-2v-1h3v1h3l41 1 20-1 14-3q10 0 22 3l43 1 5-1h2l3 1 22-1q16 1 30-2c12-3 19-9 12-21"/><path d="m233 1436 12 2 7 1 7 1 6 2 7 3q8 9 9 23l-2 37q0 16-17 17l-19-3-16-1-37 1q-15-1-30 2-5 1-8-1l-2-4-2-17q-1-19 2-40c1-8 3-19 11-23 4-2 23-2 28-2l19 2zm-42-14q2-4 2-9h2l3 6v1l-5 3h-2zm113-102-3-3c-4-3-12 1-14 4-4 4-12 15-18 14-14-1-14 1-26 1-22 0-26-34-15-48-1-9-12-6-17-15l-18-1q-5 1-5 6c0 40 11 146-10 147h-25c-12-1-10-12-19-13q-12-2-18 7c11 12 3 50 5 70 1 5 2 29 0 39 0 6 0 1 2 6 3 5 8 1 12 0l20-1 100-1 29 4q10-1 17-11c2-2 0-6 2-8 3-8 0-42 0-53 0-8 8-6 9-14 3-7 10-16 4-24-4-3-7-2-10-6q-3-5-7-7-6-1-10 4-7 7-16 10l-12 1h-16l-11-4q-6-1-7-6c-1-34-14-76 19-73h40l1-1h5l1 1h27l10-2c5-2-26-23-26-23"/></svg>
+      <svg class="sp-line" aria-hidden="true" viewBox="0 0 1000 8840"><path d="M115 885v50h-11V95h792v840h-11v-50Zm770-11V104H115v770ZM495 154h10v165h310v10H505q5 149 93 270t229 184l-4 9q-123-55-207-155-85-100-116-237-31 137-116 237-84 99-207 155l-4-9q142-64 230-184 87-120 92-270H185v-10h310Z"/><path d="M756 1494q24-89 38-164H474q-35 84-80 164Zm59 186q24-92 39-175H387q-56 91-132 175Zm-657 343q50-105 90-246l11 3q-37 129-92 246Zm228-243 10-2q26 115 39 222l-11 1q-12-104-38-221m184-10 9-3q37 103 57 181l-9 2q-20-80-57-180m183-8 9-6q46 74 75 141l-9 4q-32-68-75-139m-534-585 8-7q47 66 96 149h144q31-82 47-166l10 2q-14 78-45 164h327q-14 73-38 175h98q-18 104-39 186h118q-7 204-34 282-26 78-86 78-55 0-131-10l1-10q88 9 130 9 34 0 55-25 21-26 36-100 14-75 19-215H245q-91 96-198 171l-6-8q296-209 422-522H104v-11h208q-54-89-93-142"/><path d="M505 2635h431v9H64v-9h431v-125H155v-11h340v-119H104v-11h266q-36-49-70-88l7-7q39 44 75 95h236q48-53 75-94l8 6q-24 36-70 88h265v11H505v119h340v11H505Zm90 59h10q0 76 19 155h312v10H627q30 100 81 170 101-60 155-129l8 6q-56 72-157 132 44 54 85 82 42 29 61 29 50 0 74-121l10 2q-25 129-84 130-22 0-67-31t-89-86q-139 75-318 110l-2-10q180-35 314-109-52-77-81-175H295v134q123-19 204-38l2 11q-92 21-206 39v109q0 31-9 39-10 7-47 7t-105-6l1-10q69 5 105 5 32 0 39-4 6-5 6-31v-109q-134 17-215 24l-1-10q111-8 216-25v-135H64v-10h221v-109q-121 15-189 20l-2-11q227-18 400-54l2 11q-103 21-201 33v110h319q-19-81-19-155m136 18 6-10q69 36 153 96l-7 7q-69-48-152-93"/><path d="M831 3394h12l-76 210h-12Z"/><path d="M146 5019h309v-274H146Zm-71-415v-10h420v10Zm60 130h330v296H146v10q0 224-69 358l-10-6q68-135 68-352Zm810 120v11H805v540h-10v-540H564q-9 200-44 315-36 114-108 203l-8-6q56-70 88-149 31-80 50-227 18-146 18-376 208-17 343-69l4 9q-130 49-337 67 0 113-5 222Z"/><path d="M175 6365q179-43 354-109l3 9q-256 95-491 139l-2-11q81-15 126-25v-673h10Zm179-599 8-7q117 125 209 269l-8 5q-90-142-209-267m496-82h10q0 363-114 555 119 127 220 273l-8 7q-95-140-218-272-115 179-379 276l-4-10q181-66 289-168 107-102 155-262 49-159 49-399"/><path d="M505 6874h391v151h-11v-141H115v141h-11v-151h391v-120h10Zm431 245v10H705v415q0 65-14 80-14 16-71 16-30 0-165-6v-10l165 5q52 0 64-12 11-11 11-73v-415H64v-10h631v-160h10v160Zm-696 118 7-8q108 116 180 233l-9 5q-74-121-178-230"/><path d="M691 7971q-36 36-36 88t37 89 88 37q52 0 89-37 36-37 36-89t-36-88q-37-36-89-36-51 0-89 36m-6 183q-40-39-40-95t39-95q40-40 96-40t95 40q40 39 40 95t-40 96q-39 39-95 39t-95-40"/></svg>
+    </div><!-- /splash -->
     <a class="skip" href="#results">跳至結果</a>
 
     <header class="topbar">
