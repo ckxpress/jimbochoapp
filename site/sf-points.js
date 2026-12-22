@@ -67,8 +67,18 @@ function searchSfPoints(points, query, limit) {
     var n = texts.filter(function (t) { return t.indexOf(w) !== -1; }).length;
     weight[w] = n ? Math.log(1 + points.length / n) : 0;
   });
+  // An area named in the address outweighs everything else: 朗豪坊 in 旺角 must
+  // not lead to 朗屏 in 元朗. The stations' districts are the area names.
+  var all = wanted.reduce(function (sum, w) { return sum + weight[w]; }, 0);
+  var solidQuery = q.replace(/ /g, '');
+  var areas = {};
+  points.forEach(function (p) {
+    var area = normalizeAddress(p.district);
+    if (area.length > 1 && solidQuery.indexOf(area) !== -1) areas[area] = true;
+  });
+  areas = Object.keys(areas);
   var scored = points.map(function (p, i) {
-    var score = 0;
+    var score = areas.some(function (a) { return texts[i].indexOf(a) !== -1; }) ? all : 0;
     wanted.forEach(function (w) { if (weight[w] && texts[i].indexOf(w) !== -1) score += weight[w]; });
     return { p: p, score: score, i: i };
   }).filter(function (s) { return s.score > 0; });
