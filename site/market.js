@@ -560,6 +560,7 @@
           };
           change.sf_point = sfPoint();
           if (form.payout_fps) { change.payout_fps = joinFps(form.payout_code.value, form.payout_fps.value); change.payout_name = form.payout_name.value; }
+          form.querySelector('.mk-status').textContent = ''; // an earlier 已儲存
           call('PATCH', '/api/me', change).then(function (d) {
             me = d.user;
             form.querySelector('.mk-status').textContent = '已儲存';
