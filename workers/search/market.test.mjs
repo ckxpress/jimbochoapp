@@ -781,6 +781,51 @@ env.OPEN_SIGNUP = '';
   check('a suspended member has no page', r.status === 404, r);
 }
 
+/* ------------------------------------------------ the shelf in public */
+{
+  const { userPage } = await import('./page.js');
+  const shell = async () => fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8');
+  const shelf = '/api/users/ckxpress/shelf';
+  db.exec("DELETE FROM shelves WHERE uid = 'seller-a'");
+  await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), A, { p: 4321 });
+  await call('PUT', '/api/me/shelf/' + encodeURIComponent('gone:1'), A, { p: null });
+  let r = await call('GET', '/api/me', A);
+  check('a shelf is public to begin with', r.json.user.shelf_private === false, r.json.user);
+  r = await call('GET', '/api/users/ckxpress');
+  check('the public page counts the shelf, less books no longer catalogued', r.json.shelf === 1, r.json);
+  r = await call('GET', shelf);
+  check('and lists it, with addresses', r.status === 200 && r.json.total === 1 && r.json.rows[0].id === 'hkpl-2025:1' && r.json.rows[0].path === '9789620701238', r.json);
+  check('without the price noted on it', !JSON.stringify(r.json).includes('4321'), r.json);
+  r = await call('GET', shelf + '?offset=1');
+  check('a page past the end is empty', r.status === 200 && r.json.rows.length === 0 && r.json.total === 1, r.json);
+  r = await call('GET', '/api/users/nobody-here/shelf');
+  check('nobody has no shelf', r.status === 404, r);
+
+  r = await call('PATCH', '/api/me', A, { shelf_private: 'false' });
+  check('only true or false', r.status === 400, r);
+  const before = (await call('GET', '/api/me', A)).json.user;
+  r = await call('PATCH', '/api/me', A, { shelf_private: true });
+  check('made private, and nothing else changes', r.status === 200 && r.json.user.shelf_private === true &&
+    JSON.stringify({ ...r.json.user, shelf_private: false }) === JSON.stringify(before), r.json);
+  for (const key of ['ckxpress', 'seller-a']) {
+    r = await call('GET', '/api/users/' + key + '/shelf');
+    check('a private shelf is refused by ' + key, r.status === 403 && !r.json.rows, r);
+    r = await call('GET', '/api/users/' + key + '/shelf', B);
+    check('to other members too', r.status === 403, r);
+    r = await call('GET', '/api/users/' + key);
+    check('and the page only says there is none', r.status === 200 && r.json.shelf === null && Array.isArray(r.json.copies), r.json);
+  }
+  const res = await userPage(new Request('https://justbooks.store/@ckxpress'), env, shell);
+  check('the link preview still works', res.status === 200 && !(await res.text()).includes('書架上有'), res.status);
+  r = await call('PATCH', '/api/me', A, { bio: 'x' });
+  check('saving the profile leaves it private', r.json.user.shelf_private === true, r.json);
+  r = await call('GET', '/api/me/shelf', A);
+  check('the owner still has it', Object.keys(r.json.items).length === 2, r.json);
+  r = await call('PATCH', '/api/me', A, { shelf_private: false });
+  r = await call('GET', shelf);
+  check('and can show it again', r.status === 200, r);
+}
+
 /* ------------------------------------------------ names made from emails */
 {
   const { execFileSync } = await import('node:child_process');

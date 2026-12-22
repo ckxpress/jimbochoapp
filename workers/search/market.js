@@ -19,7 +19,7 @@ import {
   COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
 } from './record.js';
 import { randomDisplayName } from './display-name.js';
-import { sameBookIds } from './book.js';
+import { COLUMNS, sameBookIds, withPaths } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
@@ -77,6 +77,7 @@ export async function handleMarket(request, env, respond) {
     if (method === 'GET' && path === '/api/book') return respond(await getBook(ctx), 200, noStore);
     if (method === 'GET' && seg[0] === 'users' && seg[1] && !seg[2]) return respond(await getUser(ctx, seg[1]), 200, noStore);
     if (method === 'GET' && seg[0] === 'usernames' && seg[1] && !seg[2]) return respond(await usernameFree(ctx, seg[1]), 200, noStore);
+    if (method === 'GET' && seg[0] === 'users' && seg[1] && seg[2] === 'shelf' && !seg[3]) return respond(await userShelf(ctx, seg[1]), 200, noStore);
     // Airwallex's own call, signed with the webhook secret rather than a
     // Firebase token.
     if (method === 'POST' && path === '/api/airwallex/webhook') return respond(await webhook(ctx), 200, noStore);
@@ -276,7 +277,7 @@ async function getMe(ctx) {
   return {
     user: {
       ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
-      payout: payout || null, sf_point: point, username_changed: u.renamed === 1,
+      payout: payout || null, sf_point: point, shelf_private: await shelfPrivate(ctx.env, u.uid), username_changed: u.renamed === 1,
     },
     payments: paymentsEnabled(ctx.env),
   };
@@ -312,9 +313,17 @@ async function patchMe(ctx, input) {
       ' ON CONFLICT(uid) DO UPDATE SET code = excluded.code, updated_at = excluded.updated_at'
     ).bind(u.uid, point, nowIso()));
   }
+  let shelf;
+  if ('shelf_private' in input) {
+    if (typeof input.shelf_private !== 'boolean') throw new HttpError(400, 'shelf_private is true or false');
+    shelf = { shelf_private: input.shelf_private };
+    statements.push(input.shelf_private
+      ? ctx.env.DB.prepare('INSERT OR IGNORE INTO private_shelves (uid, updated_at) VALUES (?, ?)').bind(u.uid, nowIso())
+      : ctx.env.DB.prepare('DELETE FROM private_shelves WHERE uid = ?').bind(u.uid));
+  }
   // The revision records that payout details changed, not what they are.
   await write(ctx, 'user.update', 'user:' + u.uid, pick(u, Object.keys(next)),
-    payout === undefined ? next : { ...next, payout: payout ? 'set' : 'removed' }, statements);
+    { ...next, ...shelf, ...(payout === undefined ? {} : { payout: payout ? 'set' : 'removed' }) }, statements);
   ctx.user = { ...u, ...next };
   return getMe(ctx);
 }
@@ -417,7 +426,38 @@ export async function publicPage(env, u) {
     "SELECT c.*, b.title_display AS title, b.authors, b.isbn FROM copies c LEFT JOIN books b ON b.id = c.book_id" +
     " WHERE c.uid = ? AND c.status = 'available' ORDER BY c.created_at DESC LIMIT 200"
   ).bind(u.uid).all();
-  return { user: publicUser(u), copies: (copies.results || []).map(publicCopy) };
+  return {
+    user: publicUser(u),
+    copies: (copies.results || []).map(publicCopy),
+    // How many books, or null when the member keeps their shelf private.
+    shelf: (await shelfPrivate(env, u.uid)) ? null : await shelfCount(env, u.uid),
+  };
+}
+
+async function shelfPrivate(env, uid) {
+  return !!(await env.DB.prepare('SELECT 1 AS n FROM private_shelves WHERE uid = ?').bind(uid).first());
+}
+
+function shelfCount(env, uid) {
+  return env.DB.prepare('SELECT COUNT(*) AS n FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?').bind(uid).first('n');
+}
+
+export const SHELF_PAGE = 60;
+
+/** The books on someone's shelf, newest first, a page at a time. The price
+ * they noted beside a book is for themselves and is never sent. */
+async function userShelf(ctx, key) {
+  const { env, url } = ctx;
+  try { key = decodeURIComponent(key); } catch (err) { /* no such person */ }
+  const u = await findPerson(env, key);
+  if (!u) throw new HttpError(404, 'no such person');
+  if (await shelfPrivate(env, u.uid)) throw new HttpError(403, 'this shelf is private');
+  const offset = Math.min(SHELF_MAX, Math.max(0, Math.floor(Number(url.searchParams.get('offset'))) || 0));
+  const res = await env.DB.prepare(
+    'SELECT ' + COLUMNS + ' FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?' +
+    ' ORDER BY s.added_at DESC, s.book_id LIMIT ? OFFSET ?'
+  ).bind(u.uid, SHELF_PAGE, offset).all();
+  return { rows: await withPaths(env, res.results || []), total: await shelfCount(env, u.uid) };
 }
 
 /* ------------------------------------------------------ username, picture */

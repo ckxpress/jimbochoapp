@@ -2223,4 +2223,7 @@ a.tag-link:focus-visible {
 .mk-profile-head { display: flex; align-items: center; gap: 16px; margin: 8px 0 12px; }
 .mk-profile-head h1 { margin: 0; }
 .mk-profile-head > div { min-width: 0; overflow-wrap: anywhere; }
+/* The shelf on a public page: the grid is styled for the full width. */
+#mk-shelf { margin: 12px 0; }
+.mk-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .mk-username { color: var(--text-soft); }

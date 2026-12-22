@@ -165,6 +165,12 @@ Writes are optimistic and undone with a message if the API refuses them.
 With sign-in not configured (local `npm start` without auth-config), the
 shelf falls back to localStorage.
 
+A member's shelf is on their public page (`GET /api/users/:key/shelf`, 60 books
+at a time), without the prices they noted. They can turn that off in 我的帳戶
+(`shelf_private` on `PATCH /api/me`, a row in `private_shelves`); the API then
+refuses the shelf to everyone else, and the page says nothing about it. A
+private shelf still counts in the ranking, which names nobody.
+
 The default ranking counts, per book, the distinct readers who have it on
 their shelf or have a copy listed (available or reserved).
 
@@ -198,5 +204,5 @@ npm run test:worker   # the search API's metering, as before
   browse pages, only once the nightly export exists. Search and book pages
   have them at once.
 - 我的書架 and listed copies are still separate: a price on the shelf is a
-  private note, and only a listed copy (`copies`) can be bought. The shelf's
+  private note, never sent to anyone else, and only a listed copy (`copies`) can be bought. The shelf's
   「上架出售」 opens the listing form with that price filled in.

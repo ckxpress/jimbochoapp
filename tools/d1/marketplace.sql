@@ -25,6 +25,13 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TEXT NOT NULL
 );
 
+-- Members who keep 我的書架 off their public page. No row = public. Its own
+-- table for the same reason as payout_accounts.
+CREATE TABLE IF NOT EXISTS private_shelves (
+  uid TEXT PRIMARY KEY,
+  updated_at TEXT NOT NULL
+);
+
 -- The full record of a book someone added to the catalogue. Registry records
 -- keep theirs in the R2 `docs` blob; a community record has no R2 copy until
 -- the nightly export, so its doc lives here and the book page reads it from
