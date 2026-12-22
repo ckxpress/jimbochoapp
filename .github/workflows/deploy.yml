@@ -92,7 +92,7 @@ jobs:
 
       # deploy-pages looks the artifact up once, straight away, and gives up if
       # GitHub does not list it yet: "No artifacts named "github-pages" were
-      # found". That failed three deploys on 22 Dec 2026, each within a second
+      # found". That failed four deploys on 22 Dec 2026, each within a second
       # or two of a good upload. So wait until it is listed.
       - name: Wait for GitHub to list the artifact
         env:
