@@ -563,7 +563,7 @@
           '<p class="mk-faint">' + esc(u.email) + ' · <button class="linkish" id="mk-signout" type="button">登出</button></p>' +
           '<div class="mk-actions"><a class="btn" href="#/requests">交易 ' + (open.length ? '<span class="badge">' + open.length + '</span>' : '') + '</a>' +
           '<a class="btn" href="#/add">新增一本目錄沒有的書</a>' +
-          '<a class="btn ghost" id="mk-public" href="' + esc(UserUrl.href(u)) + '">我的公開頁</a></div>' +
+          '<a class="btn ghost" id="mk-public" href="' + esc(UserUrl.href(u)) + '">我的個人主頁</a></div>' +
           '<h2 class="section-title">個人資料</h2>' +
           '<form class="mk-form" id="mk-profile">' +
           '<label><span>顯示名稱</span><input name="name" maxlength="40" required value="' + esc(u.name) + '"></label>' +
@@ -585,7 +585,7 @@
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
           '<h2 class="section-title">書架</h2>' +
           '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
-          ' 在公開頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
+          ' 在個人主頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
           '<p class="mk-faint">其他人只會看到有甚麼書，看不到你記下的標價。關閉後，你上架的書仍會顯示。</p>' +
           '<h2 class="section-title">外觀</h2>' +
           '<div class="mk-theme" id="mk-theme" role="radiogroup" aria-label="外觀">' +
@@ -745,7 +745,7 @@
         call('GET', '/api/usernames/' + name, null, false).then(function (d) {
           if (!still()) return;
           submit.disabled = !d.available;
-          status.textContent = d.available ? '可以使用。你的公開頁會是 ' + location.host + '/@' + name : '此用戶名已被使用。';
+          status.textContent = d.available ? '可以使用。你的個人主頁會是 ' + location.host + '/@' + name : '此用戶名已被使用。';
         }, function () {
           if (!still()) return;
           submit.disabled = false; // saving checks again
@@ -1408,6 +1408,7 @@
     init: init,
     account: function () { return ENABLED ? account() : null; },
     enabled: function () { return ENABLED; },
+    me: loadMe,
     shelfMerge: shelfMerge,
     shelfGet: shelfGet,
     shelfPut: shelfPut,

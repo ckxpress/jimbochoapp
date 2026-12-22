@@ -96,7 +96,7 @@ export async function userPage(request, env, shell = siteShell) {
 
 function renderUser(html, { user, copies }) {
   const title = user.name + ' (@' + user.username + ')';
-  const desc = user.bio || user.name + ' 在義守書店的公開頁' + (copies.length ? '，有 ' + copies.length + ' 本書可索取或購買。' : '。');
+  const desc = user.bio || user.name + ' 在義守書店的個人主頁' + (copies.length ? '，有 ' + copies.length + ' 本書可索取或購買。' : '。');
   const url = SITE + UserUrl.href(user);
   const image = user.avatar ? API + user.avatar : SITE + '/icons/icon-512.png';
 

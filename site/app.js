@@ -1011,27 +1011,10 @@
   }
 
   /**
-   * A shelf packed into a URL, since there is no server to host a profile.
-   * Ids repeat their dataset, so that is written once and the registration
-   * numbers follow.
+   * A shelf packed into a URL. 我的書架 made these links until Dec 2026, when
+   * sharing became a link to the public page; the ones people sent still open.
+   * "dataset=ref,ref:price;…" — a dataset is written once, then its numbers.
    */
-  function encodeShelf(ids) {
-    if (!ids.length) return '';
-    var byDataset = {};
-    ids.forEach(function (id) {
-      var at = id.indexOf(':');
-      var ds = at === -1 ? '' : id.slice(0, at);
-      var ref = at === -1 ? id : id.slice(at + 1);
-      var price = Shelf.price(id);
-      // "ref" on its own, or "ref:price" — a shared shelf is a sale list.
-      (byDataset[ds] = byDataset[ds] || []).push(price === null ? ref : ref + ':' + price);
-    });
-    var parts = Object.keys(byDataset).map(function (ds) {
-      return ds + '=' + byDataset[ds].join(',');
-    });
-    return base64url(unescape(encodeURIComponent('2|' + parts.join(';'))));
-  }
-
   function decodeShelf(code) {
     var out = { ids: [], prices: {} };
     try {
@@ -1059,10 +1042,6 @@
     } catch (err) {
       return out;
     }
-  }
-
-  function base64url(raw) {
-    return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
   function unbase64url(code) {
@@ -4388,8 +4367,7 @@
 
   /**
    * Renders either the reader's own shelf, or one someone sent them — the
-   * shared case is read-only and carries its books in the URL, because there
-   * is no server holding profiles.
+   * shared case is read-only and carries its books in the URL (decodeShelf).
    */
   function renderShelf() {
     var params = new URLSearchParams((location.hash.split('?')[1] || ''));
@@ -4446,14 +4424,14 @@
       out.push(
         '<div class="shelf-actions">' +
           '<a class="btn primary" href="#/scan">拍照加書</a>' +
-          '<button class="btn" id="shelf-share">分享書架</button>' +
+          (Shelf.remote() ? '<button class="btn" type="button" id="shelf-share" hidden>分享個人主頁</button>' : '') +
           '<button class="btn" id="shelf-export">匯出 JSON</button>' +
           '<label class="btn" for="shelf-import">匯入 JSON<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '</div>' +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
               '書架上的書和標價不會自動上架；要賣或送出，請按書下面的「上架出售」。</p>' +
-              '<p class="shelf-note">書架會顯示在你的公開頁，但不包括你記下的標價。可在<a href="#/me">我的帳戶</a>設為不公開。</p>'
+              '<p class="shelf-note" id="shelf-public" hidden></p>'
             : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
       );
     } else {
@@ -4540,14 +4518,25 @@
 
   function wireShelfActions(ids) {
     var share = document.getElementById('shelf-share');
-    share.addEventListener('click', function () {
-      var url = location.origin + '/#/shelf?s=' + encodeShelf(ids);
-      copyText(url).then(function (ok) {
-        share.textContent = ok ? '已複製連結 ✓' : '請手動複製';
-        if (!ok) window.prompt('複製這個連結來分享書架：', url);
-        setTimeout(function () { share.textContent = '分享書架'; }, 2500);
+    // The address is fetched first: Safari only lets a tap copy text that is
+    // already there.
+    if (share) Market.me().then(function (me) {
+      var url = location.origin + UserUrl.href(me);
+      var note = document.getElementById('shelf-public');
+      share.hidden = false;
+      share.addEventListener('click', function () {
+        copyText(url).then(function (ok) {
+          share.textContent = ok ? '已複製連結 ✓' : '請手動複製';
+          if (!ok) window.prompt('複製這個連結來分享個人主頁：', url);
+          setTimeout(function () { share.textContent = '分享個人主頁'; }, 2500);
+        });
       });
-    });
+      if (!note) return;
+      note.innerHTML = me.shelf_private
+        ? '你的書架現時不公開，個人主頁不會顯示這些書。可在<a href="#/me">我的帳戶</a>更改。'
+        : '書架會顯示在你的個人主頁，但不包括你記下的標價。可在<a href="#/me">我的帳戶</a>設為不公開。';
+      note.hidden = false;
+    }).catch(function () { /* the shelf itself works without it */ });
 
     document.getElementById('shelf-export').addEventListener('click', function () {
       var blob = new Blob(
