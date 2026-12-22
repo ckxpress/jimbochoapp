@@ -95,8 +95,10 @@ When the Worker has Airwallex keys, a priced copy is paid for through
 Jimbocho by FPS. Free copies, and everything when the keys are absent, work
 as before: the two people settle between themselves.
 
-1. Listing a priced copy needs a **手機號碼** and an **FPS 戶口名稱** on
-   我的帳戶. The one mobile is for the courier and for FPS; the country code
+1. Listing a priced copy needs a **手機號碼** on 我的帳戶 and a
+   **收款戶口名稱**, which Airwallex requires for every payout. The name is
+   asked for once, in the listing form of the first book with a price, and
+   can then be corrected on 我的帳戶. The one mobile is for the courier and for FPS; the country code
    starts at +852 and can be changed, and with +852 the number must be a Hong
    Kong mobile (8 digits, starting 4-9). Members who saved a different FPS
    (another number, an email, an FPS ID) when it had its own field are still
