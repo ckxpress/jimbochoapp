@@ -17,9 +17,9 @@
  * Here the query runs beside the data, so a search is one round trip.
  */
 
-import { handleMarket } from './market.js';
+import { avatarImage, handleMarket } from './market.js';
 import { COLUMNS, findBook, listNumbers, withPaths } from './book.js';
-import { bookPage } from './page.js';
+import { bookPage, userPage } from './page.js';
 
 export { COLUMNS, findBook, withPaths };
 
@@ -28,7 +28,7 @@ export { COLUMNS, findBook, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-23';
+const VERSION = '2026-12-23b';
 
 const PAGE_MAX = 60;
 
@@ -145,6 +145,10 @@ export default {
       return new Response(null, { status: 204, headers: corsFor(request) });
     }
     if (/^\/(isbn|book)(\/|$)/.test(url.pathname)) return bookPage(request, env);
+    if (/^\/user(\/|$)/.test(url.pathname)) return userPage(request, env);
+    if (request.method === 'GET' && url.pathname.startsWith('/api/avatars/')) {
+      return avatarImage(env, url.pathname.slice('/api/avatars/'.length));
+    }
     if (url.pathname === '/api/record') {
       try {
         // key: any address a book page can have. id: one record, as the site

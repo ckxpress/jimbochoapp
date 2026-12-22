@@ -14,6 +14,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | | Where |
 |---|---|
 | Sign in with an email link (no password) | 登入 in the menu → `#/signin` |
+| Set a picture, and choose a username, once ([usernames.md](usernames.md)) | `#/me` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | `#/add` |
 | List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，上架 |

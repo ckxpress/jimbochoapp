@@ -688,6 +688,91 @@ env.OPEN_SIGNUP = '';
   check('a want sees a copy filed under the other record', r.json.wants[0].available >= 1, r.json);
 }
 
+/* ------------------------------------------------ usernames and pictures */
+{
+  const { userPage } = await import('./page.js');
+  const sql = fs.readFileSync(path.join(root, 'tools', 'd1', 'marketplace.sql'), 'utf8');
+  db.exec("UPDATE users SET status = 'active' WHERE uid = 'seller-a'"); // suspended above
+  let r = await call('GET', '/api/me', A);
+  const first = r.json.user.username;
+  check('everyone has a random username', /^[a-hjkmnp-z]{6}$/.test(first) && r.json.user.username_changed === false, r.json.user);
+
+  db.exec("INSERT INTO users (uid, email, name, created_at, updated_at) VALUES ('old-1', 'o1@example.com', '舊書友', '2026', '2026'), ('old-2', 'o2@example.com', '另一位', '2026', '2026')");
+  db.exec(sql);
+  const old = db.prepare("SELECT username FROM usernames WHERE uid LIKE 'old-%'").all().map((x) => x.username);
+  check('members from before get one', old.length === 2 && old[0] !== old[1] && old.every((n) => /^[a-hjkmnp-z]{6}$/.test(n)), old);
+  r = await call('GET', '/api/me', A);
+  check('running the script again changes nobody', r.json.user.username === first, r.json.user);
+
+  for (const bad of ['', 'abcd', 'a'.repeat(21), 'with space', '書友書友書', 'a/b/c']) {
+    r = await call('POST', '/api/me/username', A, { username: bad });
+    check('not a username: "' + bad + '"', r.status === 400, r);
+  }
+  for (const no of ['Admin', old[0]]) {
+    r = await call('POST', '/api/me/username', A, { username: no });
+    check('taken: ' + no, r.status === 409 && /taken/.test(r.json.error), r);
+    r = await call('GET', '/api/usernames/' + no);
+    check('and said so beforehand', r.json.available === false, r.json);
+  }
+  r = await call('GET', '/api/usernames/ckxpress');
+  check('a free name', r.json.available === true, r.json);
+  r = await call('POST', '/api/me/username', A, { username: ' @CKXpress ' });
+  check('chosen, in lower case', r.status === 200 && r.json.user.username === 'ckxpress' && r.json.user.username_changed === true, r);
+  r = await call('POST', '/api/me/username', A, { username: 'second' });
+  check('only once', r.status === 409 && /already/.test(r.json.error), r);
+  r = await call('POST', '/api/me/username', B, { username: first });
+  check("a first username stays its owner's", r.status === 409 && /taken/.test(r.json.error), r);
+
+  // Both pass every check before either writes: the table itself decides.
+  const results = await Promise.all(['race-one', 'race-two'].map((username) => call('POST', '/api/me/username', K, { username })));
+  check('two changes at once: one wins', results.map((x) => x.status).sort().join() === '200,409', results);
+
+  for (const key of ['ckxpress', first, 'seller-a']) {
+    r = await call('GET', '/api/users/' + key);
+    check('found by ' + key, r.status === 200 && r.json.user.username === 'ckxpress' && !('email' in r.json.user) && !('phone' in r.json.user), r.json);
+  }
+  r = await call('GET', '/api/users/nobody-here');
+  check('nobody', r.status === 404, r);
+
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  r = await call('PUT', '/api/me/avatar', A, { image: Buffer.from('<svg onload=alert(1)>').toString('base64') });
+  check('only a JPEG', r.status === 400, r);
+  r = await call('PUT', '/api/me/avatar', A, { image: Buffer.concat([jpeg, Buffer.alloc(200 * 1024)]).toString('base64') });
+  check('and a small one', r.status === 413, r);
+  r = await call('PUT', '/api/me/avatar', A, { image: jpeg.toString('base64') });
+  const pic = r.json.user.avatar;
+  check('a picture', r.status === 200 && /^\/api\/avatars\/\w+$/.test(pic), r);
+  const get = (p) => worker.fetch(new Request('https://api.test' + p), env, {});
+  let res = await get(pic);
+  check('is served as it was sent', res.status === 200 && res.headers.get('content-type') === 'image/jpeg' &&
+    Buffer.from(await res.arrayBuffer()).equals(jpeg), res.status);
+  r = await call('PUT', '/api/me/avatar', A, { image: jpeg.toString('base64') });
+  check('a new one has a new address, and the old is gone', r.json.user.avatar !== pic && (await get(pic)).status === 404, r.json);
+
+  const shell = async () => fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8');
+  const open = (p, e) => userPage(new Request('https://justbooks.store' + p), e || env, shell);
+  db.exec("UPDATE users SET bio = '</title><b>$&' WHERE uid = 'seller-a'");
+  res = await open('/user/ckxpress');
+  let html = await res.text();
+  check('/user/ckxpress is a page', res.status === 200 && html.includes('(@ckxpress) — 義守書店</title>') &&
+    html.includes('content="https://justbooks.store/user/ckxpress"') && html.includes('likerland.workers.dev' + r.json.user.avatar) &&
+    html.includes('noindex') && !html.includes('<b>$&'), res.status);
+  for (const p of ['/user/' + first, '/user/CKXpress', '/user/@ckxpress', '/user/seller-a', '/user/ckxpress/']) {
+    res = await open(p);
+    check(p + ' leads there', res.status === 302 && res.headers.get('location') === 'https://justbooks.store/user/ckxpress', res.status);
+  }
+  res = await open('/user/nobody-here');
+  check('an unknown name is a 404 that opens the app', res.status === 404 && (await res.text()).includes('app.js'), res.status);
+  res = await open('/user/ckxpress', { DB: { prepare() { throw new Error('down'); } } });
+  check('a database fault is a 503', res.status === 503, res.status);
+
+  r = await call('DELETE', '/api/me/avatar', A);
+  check('a picture can be removed', r.json.user.avatar === '', r.json);
+  db.exec("UPDATE users SET status = 'suspended' WHERE uid = 'old-1'");
+  r = await call('GET', '/api/users/' + old[0]);
+  check('a suspended member has no page', r.status === 404, r);
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

@@ -8,11 +8,17 @@
  * and cover a shared link previews with, the canonical address and schema.org
  * data for search engines, and the record itself, so the app draws the page
  * without asking for it again.
+ *
+ * justbooks.store/user/<username> is done the same way (docs/usernames.md).
  */
 import BookUrl from '../../site/book-url.js';
+import UserUrl from '../../site/user-url.js';
 import { findBook } from './book.js';
+import { findPerson, publicPage } from './market.js';
 
 export const SITE = 'https://justbooks.store';
+// Pictures are on the API's own address, as data/manifest.json has it.
+const API = 'https://jimbocho-search.likerland.workers.dev';
 
 const esc = (s) => String(s === null || s === undefined ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -53,6 +59,61 @@ export async function bookPage(request, env, shell = siteShell) {
       'cache-control': book ? 'public, max-age=300' : 'no-store',
     },
   });
+}
+
+/**
+ * /user/<username>. An earlier username, a uid or capitals move to the
+ * current address, for five minutes at a time: someone may be about to use
+ * their one change. Kept out of search engines: members gave their names to
+ * other readers, and were never asked about Google.
+ */
+export async function userPage(request, env, shell = siteShell) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+  const url = new URL(request.url);
+  let key = url.pathname.replace(/^\/user\/?/, '').replace(/\/$/, '');
+  try { key = decodeURIComponent(key); } catch (err) { /* no such person */ }
+  if (!key) return redirect('/');
+
+  let page = null;
+  let failed = false;
+  try {
+    const person = await findPerson(env, key);
+    if (person) page = await publicPage(env, person);
+  } catch (err) {
+    console.error('user page', key, err && err.message);
+    failed = true;
+  }
+  if (page && page.user.username && url.pathname !== UserUrl.href(page.user)) {
+    return new Response(null, { status: 302, headers: { location: SITE + UserUrl.href(page.user), 'cache-control': 'public, max-age=300' } });
+  }
+
+  const html = await shell();
+  return new Response(request.method === 'HEAD' ? null : plain(page ? renderUser(html, page) : html), {
+    status: page ? 200 : failed ? 503 : 404,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+function renderUser(html, { user, copies }) {
+  const title = user.name + ' (@' + user.username + ')';
+  const desc = user.bio || user.name + ' 在義守書店的公開頁' + (copies.length ? '，有 ' + copies.length + ' 本書可索取或購買。' : '。');
+  const url = SITE + UserUrl.href(user);
+  const image = user.avatar ? API + user.avatar : SITE + '/icons/icon-512.png';
+
+  html = put(html, /<title>[^<]*<\/title>/, '<title>' + esc(title) + ' — 義守書店</title>');
+  html = meta(html, 'name', 'description', desc);
+  html = meta(html, 'property', 'og:type', 'profile');
+  html = meta(html, 'property', 'og:title', title);
+  html = meta(html, 'property', 'og:description', desc);
+  html = meta(html, 'property', 'og:image', image);
+  html = meta(html, 'property', 'og:url', url);
+  html = meta(html, 'name', 'twitter:title', title);
+  html = meta(html, 'name', 'twitter:description', desc);
+  html = meta(html, 'name', 'twitter:image', image);
+  // The app draws the page itself; until then, not the catalogue.
+  html = put(html, '<div id="browse-view">', '<div id="browse-view" hidden>');
+  return put(html, '<div id="market-view" hidden></div>',
+    '<div id="market-view"><div class="mk"><h1>' + esc(user.name) + '</h1></div></div>');
 }
 
 /* Permanent, but not for ever: an address can move again if a later import
