@@ -450,7 +450,7 @@
 
   /* A book has a real path, /isbn/<isbn> or /isbn/na<number>, which the server can
      answer and a search engine can list. So does a reader's public page,
-     /user/<username>. Every other view is a hash on '/'. */
+     /node/<username>. Every other view is a hash on '/'. */
 
   var routed = null; // the address last drawn
 

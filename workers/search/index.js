@@ -145,7 +145,7 @@ export default {
       return new Response(null, { status: 204, headers: corsFor(request) });
     }
     if (/^\/(isbn|book)(\/|$)/.test(url.pathname)) return bookPage(request, env);
-    if (/^\/user(\/|$)/.test(url.pathname)) return userPage(request, env);
+    if (/^\/node(\/|$)/.test(url.pathname)) return userPage(request, env);
     if (request.method === 'GET' && url.pathname.startsWith('/api/avatars/')) {
       return avatarImage(env, url.pathname.slice('/api/avatars/'.length));
     }
