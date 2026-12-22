@@ -50,6 +50,7 @@ var SHELL = [
   'dedupe.js',
   'schema.js',
   'auth-config.js',
+  'sf-points.js',
   'market.js',
   'app.js',
   'install.js',

@@ -3,9 +3,9 @@
 Jimbocho is becoming a place to pass secondhand books on: anyone, a reader or
 a bookshop, can list the copies they have, for sale or free, and ask for
 copies other people list. Jimbocho holds no stock. For now it holds no money
-either. Buyer and seller agree payment between themselves (FPS, PayMe, cash at
-a meet-up) in the request's messages, and the seller posts the book or hands
-it over.
+either. Buyer and seller agree payment between themselves (FPS, PayMe)
+in the request's messages, and the seller sends the book by SF to the buyer's
+順豐自提點. There are no meet-ups, and it is Hong Kong only.
 
 Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2ZBZoPyBk67z5wZ9XPBm).
 
@@ -14,9 +14,9 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | | Where |
 |---|---|
 | Sign in with an email link (no password) | 登入 in the menu → `#/signin` |
-| Set a display name, district and phone | `#/me` |
+| Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | `#/add` |
-| List a copy: price (0 = free), condition, post or meet-up (needs a phone, and a 收款 FPS for a priced copy) | any book page → 我有這本，上架 |
+| List a copy: price (0 = free), condition (needs a phone, and a 收款 FPS for a priced copy) | any book page → 我有這本，上架 |
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
@@ -28,6 +28,15 @@ order (**accepted**) and reserves the copy in one D1 batch, so two buyers
 pressing at once cannot both get it. It then goes **accepted → posted →
 received**, or ends cancelled. Both sides see the other's phone number from
 the start, which a Hong Kong courier needs; email addresses are never shown.
+
+A buyer needs a phone and a 順豐自提點 (`sf_points` table, `sf_point` on
+`PATCH /api/me`) before ordering. Only the seller sees it, as `ship_to` on the
+order, and only while the order is open. The list of points is
+`site/data/sf-points.json`, built by hand from the PDFs SF publishes
+(`tools/fetch-sf-points.py`, which says how old each is); the search
+(`site/sf-points.js`) runs in the browser, so what someone types about where
+they live is not sent anywhere. The locker list lags SF's, so a well-formed
+number that is not on it is accepted and shown as unlisted.
 
 The seller can press **這本書已沒有了** (`POST /api/requests/:id/gone`, or
 `PATCH /api/copies/:id` with status `gone`) until the book is posted: the
@@ -167,6 +176,7 @@ unaffected. Repository variable `OPEN_SIGNUP` = `1` lets anyone join again.
 
 ```sh
 npm run test:market   # the whole API flow on node:sqlite, real RS256 tokens (Node 22+)
+npm run test:sf       # the 順豐自提點 search and its list
 npm run test:worker   # the search API's metering, as before
 ```
 

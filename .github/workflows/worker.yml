@@ -30,6 +30,8 @@ on:
       - 'workers/**'
       - 'tools/d1/marketplace.sql'
       # Bundled into the Worker: a change to either changes what it runs.
+      - 'site/data/sf-points.json'
+      - 'site/sf-points.js'
       - 'site/tokenize.js'
       - 'site/derive.js'
       - 'site/entities.js'
@@ -39,6 +41,8 @@ on:
     paths:
       - 'workers/**'
       - 'tools/d1/**'
+      - 'site/data/sf-points.json'
+      - 'site/sf-points.js'
       - 'site/tokenize.js'
       - 'site/derive.js'
       - 'site/entities.js'
@@ -63,6 +67,7 @@ jobs:
         run: |
           npm run test:worker
           npm run test:market
+          npm run test:sf
 
       - name: Apply marketplace tables and deploy
         if: github.event_name != 'pull_request'

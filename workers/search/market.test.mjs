@@ -58,6 +58,8 @@ function d1(db) {
   };
 }
 
+const SF = JSON.parse(fs.readFileSync(path.join(root, 'site', 'data', 'sf-points.json'), 'utf8')).points;
+
 const db = new DatabaseSync(':memory:');
 for (const f of ['schema.sql', 'migrate.sql', 'indexes.sql', 'marketplace.sql']) {
   db.exec(fs.readFileSync(path.join(root, 'tools', 'd1', f), 'utf8'));
@@ -180,10 +182,10 @@ r = await call('GET', '/api/record?id=nope');
 check('an unknown book is null, not an error', r.status === 200 && r.json.row === null && r.json.siblings.length === 0, r);
 db.exec("DELETE FROM books WHERE rowid = 8");
 
-r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80, delivery: 'both', district: '油尖旺' });
+r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80 });
 check('listing needs a phone number, since anyone may buy at once', r.status === 409 && /phone/.test(r.json.error), r);
 await call('PATCH', '/api/me', A, { phone: '+85298765432' });
-r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80, delivery: 'both', district: '油尖旺' });
+r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80 });
 check('list a copy', r.status === 200 && r.json.copy.status === 'available', r);
 const copyId = r.json.copy.id;
 
@@ -201,7 +203,17 @@ check('anyone sees who has a copy, without email or phone',
 r = await call('POST', '/api/requests', B, { copy_id: copyId, message: '想要！' });
 check('request without a phone number → 409', r.status === 409, r);
 
-await call('PATCH', '/api/me', B, { phone: '9123 4567', district: '沙田' });
+await call('PATCH', '/api/me', B, { phone: '9123 4567' });
+r = await call('POST', '/api/requests', B, { copy_id: copyId });
+check('request without a 順豐自提點 → 409', r.status === 409 && /SF pickup point/.test(r.json.error), r);
+r = await call('PATCH', '/api/me', B, { sf_point: 'NOSUCH1' });
+check('something that is not an SF number → 400', r.status === 400, r);
+r = await call('PATCH', '/api/me', B, { sf_point: '853A' });
+check('a Macau number → 400: Hong Kong only', r.status === 400, r);
+r = await call('PATCH', '/api/me', B, { sf_point: SF[0].code.toLowerCase() });
+check('the pickup point is saved with its address', r.status === 200 && r.json.user.sf_point.address === SF[0].address, r);
+r = await call('GET', '/api/users/buyer-b');
+check('the public page does not show the pickup point', r.status === 200 && !JSON.stringify(r.json).includes(SF[0].code), r);
 r = await call('POST', '/api/requests', B, { copy_id: copyId, message: '想要！' });
 check('buying is direct: the order is placed at once', r.status === 200 && r.json.request.status === 'accepted', r);
 const reqId = r.json.request.id;
@@ -212,7 +224,7 @@ r = await call('POST', '/api/requests', B, { copy_id: copyId });
 check('buying again returns the same order', r.status === 200 && r.json.existing === true && r.json.request.id === reqId, r);
 
 const C = await token('buyer-c', 'c@example.com');
-await call('PATCH', '/api/me', C, { phone: '6123 4567' });
+await call('PATCH', '/api/me', C, { phone: '6123 4567', sf_point: SF[1].code });
 r = await call('POST', '/api/requests', C, { copy_id: copyId });
 check('a second buyer cannot buy a sold copy', r.status === 409, r);
 
@@ -225,6 +237,12 @@ check('nothing to accept any more', r.status === 409, r);
 r = await call('GET', '/api/requests/' + reqId, B);
 check('buyer sees the seller phone', r.json.request.seller.phone === '+85298765432', r.json.request.seller);
 check('buyer never sees the seller email', !JSON.stringify(r.json).includes('a@example.com'));
+r = await call('GET', '/api/requests/' + reqId, A);
+check('seller sees where to send the book', r.json.request.ship_to.code === SF[0].code, r.json.request.ship_to);
+await call('PATCH', '/api/me', B, { sf_point: 'H852ZZ99P' });
+r = await call('GET', '/api/requests/' + reqId, A);
+check('a number not on our list is kept, and says so', r.json.request.ship_to.code === 'H852ZZ99P' && r.json.request.ship_to.unlisted === true, r.json.request.ship_to);
+await call('PATCH', '/api/me', B, { sf_point: SF[0].code });
 
 r = await call('PATCH', '/api/copies/' + copyId, A, { price: 1 });
 check('an ordered copy cannot be edited', r.status === 409, r);
@@ -238,6 +256,8 @@ r = await call('POST', '/api/requests/' + reqId + '/posted', A);
 check('seller marks posted', r.status === 200 && r.json.request.status === 'posted', r);
 r = await call('POST', '/api/requests/' + reqId + '/received', B);
 check('buyer marks received', r.status === 200 && r.json.request.status === 'received', r);
+r = await call('GET', '/api/requests/' + reqId, A);
+check('once received, the seller no longer sees the pickup point', !r.json.request.ship_to, r.json.request.ship_to);
 check('received copy is gone', db.prepare('SELECT status FROM copies WHERE id = ?').get(copyId).status === 'gone');
 
 r = await call('GET', '/api/requests', B);
