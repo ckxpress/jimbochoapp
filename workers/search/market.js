@@ -18,6 +18,7 @@ import {
   buildCommunityRecord, bookRow, searchText, BOOK_COLUMNS,
   COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
 } from './record.js';
+import { sameBookIds } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError } from './pay.js';
@@ -450,6 +451,7 @@ async function addBook(ctx, input) {
     env.DB.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').bind(rowid, searchText(row)),
     env.DB.prepare('INSERT INTO community_docs (id, uid, doc, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(rec.id, ctx.user.uid, JSON.stringify(rec), 'live', at, at),
+    env.DB.prepare('INSERT OR IGNORE INTO book_numbers (id) VALUES (?)').bind(rec.id),
     ...bumpCommunityCount(env, 1),
   ]);
   return { duplicate: false, book: row };
@@ -489,20 +491,30 @@ async function getBook(ctx) {
   } else if (!row) {
     throw new HttpError(404, 'no such book');
   }
-  await expireUnpaid(env, id);
-  const copies = await copiesFor(env, id);
-  const wanted = await env.DB.prepare('SELECT COUNT(*) AS n FROM wants WHERE book_id = ?').bind(id).first('n');
+  const ids = await recordsOf(env, id);
+  for (const one of ids) await expireUnpaid(env, one);
+  const copies = await copiesFor(env, ids);
+  const wanted = await env.DB.prepare('SELECT COUNT(DISTINCT uid) AS n FROM wants WHERE book_id IN (' + holes(ids) + ')')
+    .bind(...ids).first('n');
   return { book: row, doc, copies, wanted: wanted || 0 };
 }
 
 /* ------------------------------------------------------------------ copies */
 
-async function copiesFor(env, bookId) {
+const holes = (list) => list.map(() => '?').join(',');
+
+/* A book page combines the records of one book, and a copy or a want may be
+ * filed under any of them. Capped under D1's 100-binding limit. */
+async function recordsOf(env, id) {
+  return (await sameBookIds(env, [id])).get(id).slice(0, 90);
+}
+
+async function copiesFor(env, ids) {
   const res = await env.DB.prepare(
     'SELECT c.*, u.name AS owner_name FROM copies c JOIN users u ON u.uid = c.uid' +
-    " WHERE c.book_id = ? AND c.status IN ('available', 'reserved') AND u.status = 'active'" +
+    ' WHERE c.book_id IN (' + holes(ids) + ") AND c.status IN ('available', 'reserved') AND u.status = 'active'" +
     ' ORDER BY c.status, c.price IS NULL, c.price, c.created_at LIMIT 100'
-  ).bind(bookId).all();
+  ).bind(...ids).all();
   return (res.results || []).map(publicCopy);
 }
 
@@ -527,7 +539,7 @@ function publicCopy(c) {
 async function listCopies(ctx) {
   const book = ctx.url.searchParams.get('book') || '';
   if (!book) throw new HttpError(400, 'book is required');
-  return { copies: await copiesFor(ctx.env, book) };
+  return { copies: await copiesFor(ctx.env, await recordsOf(ctx.env, book)) };
 }
 
 function copyFields(input, current) {
@@ -568,8 +580,9 @@ async function addCopy(ctx, input) {
       " VALUES (?, ?, ?, ?, ?, 'HKD', 'post', ?, 'available', ?, ?)"
     ).bind(id, bookId, user.uid, f.condition, f.price, f.note, at, at),
   ]);
-  const wanters = await env.DB.prepare('SELECT COUNT(*) AS n FROM wants WHERE book_id = ? AND uid <> ?')
-    .bind(bookId, user.uid).first('n');
+  const ids = await recordsOf(env, bookId);
+  const wanters = await env.DB.prepare('SELECT COUNT(DISTINCT uid) AS n FROM wants WHERE uid <> ? AND book_id IN (' + holes(ids) + ')')
+    .bind(user.uid, ...ids).first('n');
   return { copy: { id, book_id: bookId, uid: user.uid, ...f, status: 'available', created_at: at }, wanted: wanters || 0 };
 }
 
@@ -723,13 +736,30 @@ async function removeWant(ctx, bookId) {
 
 /** My wants, each with how many copies are available right now. */
 async function myWants(ctx) {
-  const res = await ctx.env.DB.prepare(
-    'SELECT w.book_id, w.max_price, w.created_at, b.title_display AS title, b.authors, b.isbn,' +
-    " (SELECT COUNT(*) FROM copies c WHERE c.book_id = w.book_id AND c.status = 'available' AND c.uid <> w.uid" +
-    '   AND (w.max_price IS NULL OR c.price IS NULL OR c.price <= w.max_price)) AS available' +
-    ' FROM wants w LEFT JOIN books b ON b.id = w.book_id WHERE w.uid = ? ORDER BY available DESC, w.created_at DESC LIMIT 500'
-  ).bind(ctx.user.uid).all();
-  return { wants: res.results || [] };
+  const { env, user } = ctx;
+  const res = await env.DB.prepare(
+    'SELECT w.book_id, w.max_price, w.created_at, b.title_display AS title, b.authors, b.isbn' +
+    ' FROM wants w LEFT JOIN books b ON b.id = w.book_id WHERE w.uid = ? ORDER BY w.created_at DESC LIMIT 500'
+  ).bind(user.uid).all();
+  const wants = res.results || [];
+  const same = await sameBookIds(env, wants.map((w) => w.book_id));
+  const ids = [...new Set([...same.values()].flat())];
+  const copies = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const got = await env.DB.prepare(
+      "SELECT book_id, price FROM copies WHERE status = 'available' AND uid <> ? AND book_id IN (" + holes(chunk) + ')'
+    ).bind(user.uid, ...chunk).all();
+    copies.push(...(got.results || []));
+  }
+  for (const w of wants) {
+    const mine = new Set(same.get(w.book_id));
+    w.available = copies.filter((c) => mine.has(c.book_id) &&
+      (w.max_price === null || c.price === null || c.price <= w.max_price)).length;
+  }
+  // Array sort is stable, so the newest first still holds within a count.
+  wants.sort((a, b) => b.available - a.available);
+  return { wants };
 }
 
 /* ------------------------------------------------------------------ shelf */

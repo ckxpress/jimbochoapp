@@ -70,6 +70,7 @@ other active filters, so options never lead to zero results.
 
 **Every view is a URL.** Searches, filters and sort live in the address bar, and
 each book has a permalink — both are shareable and survive a reload.
+A book's is `/book/<isbn>`; see [docs/book-urls.md](docs/book-urls.md).
 
 Also: light/dark themes, `/` to focus search, keyboard and screen-reader
 friendly, works down to phone width.

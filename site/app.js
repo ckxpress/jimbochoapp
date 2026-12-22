@@ -205,6 +205,8 @@
       })
       .then(function () {
         carryOver();
+        tidyAddress();
+        routed = location.href;
         // Finishes an email-link sign-in if this page load is one, before
         // the router runs, so it lands on the account page rather than the
         // grid. A no-op when sign-in is not configured.
@@ -408,8 +410,30 @@
         lastWritten = null;
         return;
       }
+      tidyAddress();
+      routed = location.href;
       readRoute();
       route();
+    });
+
+    // Back and forward between book pages change the path, not the hash, so
+    // no hashchange comes. When one does come it is first, and has routed.
+    window.addEventListener('popstate', function () {
+      setTimeout(function () {
+        if (location.href !== routed) announce();
+      }, 0);
+    });
+
+    // A link to another view of the app changes the address in place rather
+    // than loading the site again.
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var a = e.target.closest && e.target.closest('a[href]');
+      if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
+      var inApp = a.pathname.indexOf('/book/') === 0 || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
+      if (!inApp) return;
+      e.preventDefault();
+      go(a.href);
     });
 
     if ('IntersectionObserver' in window) {
@@ -424,7 +448,61 @@
 
   /* ---------------- routing ---------------- */
 
+  /* A book has a real path, /book/<isbn>, which the server can answer and a
+     search engine can list. Every other view is a hash on '/'. */
+
+  var routed = null; // the address last drawn
+
+  /** What follows /book/ in the address, or null on any other view. */
+  function bookKey() {
+    var m = /^\/book\/([^/]+)\/?$/.exec(location.pathname);
+    return m ? decodeKey(m[1]) : null;
+  }
+
+  function decodeKey(text) {
+    try { return decodeURIComponent(text); } catch (e) { return text; }
+  }
+
+  function onHome() {
+    return location.pathname === '/' || location.pathname === '/index.html';
+  }
+
+  /**
+   * Two addresses that mean another one. #/book/<id> is what books had until
+   * Dec 2026, and is in links people have shared. And '#/shelf' set while on
+   * a book page lands on /book/…#/shelf.
+   */
+  function tidyAddress() {
+    var old = /^#\/book\/([^?]+)/.exec(location.hash);
+    if (old) history.replaceState(null, '', '/book/' + BookUrl.encodeId(decodeKey(old[1])));
+    else if (!onHome() && location.hash.indexOf('#/') === 0) history.replaceState(null, '', '/' + location.hash);
+  }
+
+  /** Tells everything that follows the address (the router, the menu). */
+  function announce() {
+    lastWritten = null;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }
+
+  function go(href) {
+    if (new URL(href, document.baseURI).href !== location.href) history.pushState(null, '', href);
+    announce();
+  }
+
+  /** The address to come back to after signing in. */
+  function here() {
+    return onHome() ? location.hash || '#/' : location.pathname;
+  }
+
+  window.Nav = { go: go, here: here };
+
   function readRoute() {
+    // A book page has no filters of its own. Keep the reader's, so that
+    // 返回搜尋結果 leads back to them.
+    if (bookKey() !== null && routed) {
+      el.q.value = state.q;
+      return;
+    }
     var hash = location.hash.replace(/^#/, '');
     var qs = hash.indexOf('?') === -1 ? '' : hash.slice(hash.indexOf('?') + 1);
     var params = new URLSearchParams(qs);
@@ -458,18 +536,31 @@
     });
     var qs = params.toString();
     var next = '#/' + (qs ? '?' + qs : '');
-    lastWritten = next;
-    if (location.hash !== next) location.hash = next;
+    // The search box is on every view, and its results are on this one.
+    if (el.browse.hidden) showView('browse');
+    if (!onHome()) {
+      history.pushState(null, '', '/' + next);
+      routed = location.href;
+    } else if (location.hash !== next) {
+      lastWritten = next;
+      location.hash = next;
+      routed = location.href;
+    }
   }
 
   function route() {
     if (!manifest) return;
     var hash = location.hash.replace(/^#/, '');
     var path = hash.split('?')[0];
+    var key = bookKey();
 
-    if (path.indexOf('/book/') === 0) {
+    if (key !== null) {
       showView('detail');
-      renderDetail(decodeURIComponent(path.slice(6)));
+      renderDetail(key);
+    } else if (!onHome()) {
+      // 404.html is this page too: see tools/publish-dir.sh.
+      showView('detail');
+      el.detail.innerHTML = '<div class="detail"><h1>找不到此頁</h1><p><a href="#/">返回全部書刊</a></p></div>';
     } else if (path === '/about') {
       showView('about');
       renderAbout();
@@ -496,6 +587,8 @@
     el.shelf.hidden = name !== 'shelf';
     el.scan.hidden = name !== 'scan';
     if (el.market) el.market.hidden = name !== 'market';
+    if (name !== 'detail') setCanonical(null);
+    if (name === 'browse') document.title = '義守書店 justbooks.store — 瀏覽、搜尋、展示及轉讓書刊';
     if (name !== 'browse') window.scrollTo(0, 0);
   }
 
@@ -690,7 +783,7 @@
      */
     canWrite: function () {
       if (!Shelf.remote() || Shelf.signedIn()) return true;
-      try { sessionStorage.setItem('market.after', location.hash || '#/'); } catch (e) { /* private mode */ }
+      try { sessionStorage.setItem('market.after', here()); } catch (e) { /* private mode */ }
       location.hash = '#/signin';
       return false;
     },
@@ -735,7 +828,7 @@
     changed: function () {
       updateShelfCount();
       document.querySelectorAll('button.own').forEach(function (b) {
-        var on = Shelf.has(b.dataset.id);
+        var on = b.heldAs().length > 0;
         if (on !== b.classList.contains('owned')) {
           b.classList.toggle('owned', on);
           paintOwn(b, b.classList.contains('own-icon') ? 'icon' : b.classList.contains('own-long') ? 'long' : 'inline');
@@ -1003,6 +1096,7 @@
       if (!row) return Promise.resolve(null);
       return fetchFull(row);
     },
+    book: function (key) { return bookFrom(JsonSource, key); },
     byIds: function (ids) {
       return Promise.resolve(ids.map(function (id) { return byId.get(id); }).filter(Boolean));
     },
@@ -1119,22 +1213,37 @@
         });
     },
 
-    /* The book page: row, detail and same-ISBN records in one request. A
-       missing detail blob means D1 has not been loaded with them, or has not
-       caught up with this record, and the file has it. */
-    record: function (id) {
+    /* The book page, in one request — or none, when the server wrote the book
+       into the page (workers/search/page.js). A missing detail blob means D1
+       has not caught up with this record, and the file has it. */
+    book: function (key) {
       var u = new URL(manifest.api.replace(/\/$/, '') + '/api/record');
-      u.searchParams.set('id', id);
-      return fetch(u.href).then(function (res) {
+      u.searchParams.set('key', key);
+      var given = embeddedBook(key);
+      return (given ? Promise.resolve(given) : fetch(u.href).then(function (res) {
         if (!res.ok) throw new Error('record API ' + res.status);
         return res.json();
-      }).then(function (data) {
+      })).then(function (data) {
+        // The file might hold a record D1 has yet to be given, but it is no
+        // better at a wrong ISBN or number.
+        // (An answer with siblings but no row is the Worker of before `key`.)
+        if (!data.error && !data.row && !data.siblings && !BookUrl.parse(key).id) return null;
         if (data.error || !data.row) throw new Error(data.error || 'not in D1');
-        ApiSource._siblings = { id: id, rows: (data.siblings || []).map(mapSqlRow) };
-        if (!data.doc) throw new Error('no detail in D1');
-        return inflateDoc(hexBytes(data.doc)).then(function (doc) { return mergeRecord(data.row, doc); });
+        var record = data.full
+          ? Object.assign({}, data.full, { cover: data.row.cover ? { url: data.row.cover } : data.full.cover })
+          : data.doc
+            ? inflateDoc(hexBytes(data.doc)).then(function (doc) { return mergeRecord(data.row, doc); })
+            : ensureFile().then(function () { return SqliteSource.record(data.row.id); });
+        return Promise.resolve(record).then(function (book) {
+          return book && {
+            book: book,
+            path: data.path,
+            same: data.same.map(mapSqlRow),
+            siblings: data.siblings.map(mapSqlRow),
+          };
+        });
       }).catch(function () {
-        return ensureFile().then(function () { return SqliteSource.record(id); });
+        return ensureFile().then(function () { return bookFrom(SqliteSource, key); });
       });
     },
     /* The shelf: asked of the API first, so it does not wait on (or fail
@@ -1155,12 +1264,47 @@
         return ensureFile().then(function () { return SqliteSource.byIds(ids); });
       });
     },
-    siblings: function (isbn, exclude) {
-      var got = ApiSource._siblings;
-      if (got && got.id === exclude) return Promise.resolve(got.rows);
-      return ensureFile().then(function () { return SqliteSource.siblings(isbn, exclude); });
-    },
   };
+
+  /** The book the server wrote into this page, if it is the one asked for. */
+  function embeddedBook(key) {
+    var node = document.getElementById('book-data');
+    if (!node) return null;
+    try {
+      var data = JSON.parse(node.textContent);
+      return data.path === BookUrl.encodeId(key) ? data : null;
+    } catch (e) { return null; }
+  }
+
+  /**
+   * The same answer from a backend that only knows records: the JSON shards,
+   * or the file when the API is down. Neither holds the /book/b… numbers.
+   */
+  function bookFrom(src, key) {
+    var want = BookUrl.parse(key);
+    if (want.number) return Promise.resolve(null);
+    var isbn = want.isbn
+      ? Promise.resolve(want.isbn)
+      : src.byIds([want.id]).then(function (rows) { return rows.length ? BookUrl.isbnOf(rows[0]) : null; });
+    return isbn.then(function (isbn) {
+      if (isbn === null) return null;
+      return (isbn ? src.siblings(isbn, '') : src.byIds([want.id])).then(function (rows) {
+        if (!rows.length) return null;
+        var books = isbn ? BookUrl.books(rows) : [rows];
+        var at = 0;
+        if (want.id) books.forEach(function (b, i) { if (b.some(function (r) { return r.id === want.id; })) at = i; });
+        books.forEach(function (b, i) { b[0].path = i === 0 && isbn ? isbn : BookUrl.encodeId(b[0].id); });
+        return src.record(books[at][0].id).then(function (book) {
+          return book && {
+            book: book,
+            path: books[at][0].path,
+            same: books[at],
+            siblings: books.filter(function (b, i) { return i !== at; }).map(function (b) { return b[0]; }),
+          };
+        });
+      });
+    });
+  }
 
   function hexBytes(hex) {
     var out = new Uint8Array(hex.length / 2);
@@ -1177,6 +1321,7 @@
 
   var SqliteSource = {
     id: 'sqlite',
+    book: function (key) { return bookFrom(SqliteSource, key); },
     prepare: function () {
       var db = manifest.db;
       return loadScript('vendor/sqlite-httpvfs/index.js')
@@ -1184,7 +1329,7 @@
           if (typeof createDbWorker !== 'function') throw new Error('sqlite-httpvfs failed to load');
           // The worker resolves these against its own URL, not the page's, so
           // they have to be absolute.
-          var abs = function (p) { return new URL(p, location.href).href; };
+          var abs = function (p) { return new URL(p, document.baseURI).href; };
           return createDbWorker(
             [
               {
@@ -1818,6 +1963,8 @@
       ref: r.ref,
       src: r.src,
       cover: r.cover || '',
+      path: r.path,
+      vol: r.vol,
     };
     if (typeof r.price === 'number') {
       row.price = r.price;
@@ -2416,7 +2563,7 @@
     title.className = 'card-title';
     var titleLink = document.createElement('a');
     titleLink.className = 'card-link';
-    titleLink.href = '#/book/' + encodeURIComponent(row.id);
+    titleLink.href = BookUrl.href(row);
     titleLink.innerHTML = highlight(displayTitle(row) || '無題', terms);
     title.appendChild(titleLink);
     body.appendChild(title);
@@ -2470,18 +2617,22 @@
    * below the text it sat at the bottom of a card, after the publisher line,
    * where nobody found it.
    */
-  function ownButton(id, mode, row) {
+  /* `ids`, on a book page, are all the records the page combines: the book is
+     on the shelf if any of them is, and taking it off takes off those. */
+  function ownButton(id, mode, row, ids) {
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'own own-' + mode + (Shelf.has(id) ? ' owned' : '');
+    b.heldAs = function () { return (ids || [id]).filter(function (i) { return Shelf.has(i); }); };
+    b.className = 'own own-' + mode + (b.heldAs().length ? ' owned' : '');
     b.dataset.id = id;
     paintOwn(b, mode);
     b.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
 
-      if (Shelf.has(id)) {
-        Shelf.remove(id);
+      var held = b.heldAs();
+      if (held.length) {
+        held.forEach(Shelf.remove);
         if (!el.shelf.hidden) renderShelf();
         return;
       }
@@ -3152,28 +3303,36 @@
 
   /* ---------------- render: detail ---------------- */
 
-  function renderDetail(id) {
+  function renderDetail(key) {
     var token = ++renderToken;
 
-    el.detail.innerHTML = '<div class="detail"><a class="backlink" href="' + backHref() + '">← 返回搜尋結果</a>' +
-      '<div class="detail-head"><div class="cover skeleton"></div><div><div class="skeleton" style="height:30px;width:70%"></div>' +
-      '<div class="skeleton" style="height:16px;width:40%;margin-top:12px"></div></div></div></div>';
+    // Nothing to wait for when the server wrote the book into the page, so
+    // its text stays up instead of flashing to a skeleton.
+    if (!embeddedBook(key) || !el.detail.firstChild) {
+      el.detail.innerHTML = '<div class="detail"><a class="backlink" href="' + backHref() + '">← 返回搜尋結果</a>' +
+        '<div class="detail-head"><div class="cover skeleton"></div><div><div class="skeleton" style="height:30px;width:70%"></div>' +
+        '<div class="skeleton" style="height:16px;width:40%;margin-top:12px"></div></div></div></div>';
+    }
 
-    // A book someone added on the site is in D1 only, until the nightly
-    // export carries it into the file backend, so the Worker answers for it.
-    var lookup = window.Market && Market.isCommunity(id)
-      ? Market.communityRecord(id)
-      : ensureSource().then(function () { return source.record(id); });
-    lookup.then(function (book) {
+    ensureSource().then(function () { return source.book(key); }).then(function (found) {
       if (token !== renderToken) return;
-      if (!book) {
+      if (!found) {
         el.detail.innerHTML =
           '<div class="detail"><a class="backlink" href="#/">← 返回全部書刊</a>' +
-          '<h1>找不到此書刊</h1><p>已載入的資料集中沒有這個編號 <code>' +
-          escapeHtml(id) +
-          '</code>.</p></div>';
+          '<h1>找不到此書刊</h1><p>目錄中沒有這個編號 <code>' +
+          escapeHtml(key) +
+          '</code>。</p></div>';
         return;
       }
+      var book = found.book;
+      var ids = found.same.map(function (r) { return r.id; });
+      // Arrived by a record's id or an old link: show the address to share.
+      if (location.pathname !== '/book/' + found.path) {
+        history.replaceState(null, '', '/book/' + found.path);
+        routed = location.href;
+      }
+      setCanonical(found.path);
+
       el.detail.innerHTML = detailHtml(book, book);
       var host = el.detail.querySelector('.detail-cover');
       if (host) host.replaceWith(bigCover(book, book));
@@ -3186,14 +3345,32 @@
             parallelTitle: book.parallelTitle,
             price: book.price && typeof book.price.amount === 'number' ? book.price.amount : null,
             currency: book.price ? book.price.currency : 'HKD',
-          })
+          }, ids)
         );
       }
       document.title = (displayTitle(book) || '書刊') + ' — 義守書店';
       render3ook(book, token);
-      renderSiblings(book, token);
-      if (window.Market) Market.decorateDetail(book, el.detail);
+      renderSiblings(found);
+      if (window.Market) Market.decorateDetail(book, el.detail, ids);
+    }).catch(function (err) {
+      if (token !== renderToken) return;
+      console.error(err);
+      el.detail.innerHTML =
+        '<div class="detail"><a class="backlink" href="#/">← 返回全部書刊</a>' +
+        '<h1>暫時未能載入此書刊</h1><p>請稍後重新載入。</p></div>';
     });
+  }
+
+  /** null on any view that is not a book: those are all '/' to a crawler. */
+  function setCanonical(path) {
+    var tag = document.querySelector('link[rel="canonical"]');
+    if (!path) { if (tag) tag.remove(); return; }
+    if (!tag) {
+      tag = document.createElement('link');
+      tag.rel = 'canonical';
+      document.head.appendChild(tag);
+    }
+    tag.href = 'https://justbooks.store/book/' + path;
   }
 
   /**
@@ -3292,61 +3469,49 @@
   }
 
   /**
-   * The other records carrying this book's ISBN.
+   * What else is known under this book's ISBN, in two lists.
    *
-   * This is where the datasets being held apart stops being a cost. Two
-   * things end up here that the grid cannot show:
+   * The records combined into this page: one book is often catalogued by
+   * several sources, under titles that do not quite match, and naming them
+   * says where the page comes from. They have no address of their own.
    *
-   *   9780190481667   hkpl-2017  牛   · 吳煦斌   · 牛津大學出版社(中國)有限公司
-   *                   ol-hk      Niu · Wu Xubin · Oxford University Press
-   *
-   * — one book catalogued twice, in two forms, neither of which can be
-   * discarded without losing a name somebody searches by, so the grid keeps
-   * both cards and this section connects them; and the records a card did
-   * fold, which are reachable here rather than merged out of existence.
-   *
-   * It also shows what an ISBN is really worth as an identifier here: ask for
-   * Halsbury's Laws of Hong Kong and 165 other records answer, because every
-   * volume of a loose-leaf service shares the set's one number.
-   *
-   * Loaded after the page is painted, not with it. A book page should not wait
-   * on this, and when the query fails the section simply does not appear.
+   * And the other books with the same ISBN, which do: every volume of
+   * Halsbury's Laws of Hong Kong carries the set's one number. Which is
+   * which is decided in site/book-url.js.
    */
-  function renderSiblings(book, token) {
+  function renderSiblings(found) {
     var host = el.detail.querySelector('#detail-siblings');
-    if (!host || !book.isbn || !source.siblings) return;
+    if (!host) return;
+    var out = [];
 
-    source
-      .siblings(book.isbn, book.id)
-      .then(function (list) {
-        if (token !== renderToken || !list || !list.length) return;
-
-        var out = [];
-        out.push('<h2 class="section-title">相同 ISBN 的其他紀錄</h2>');
+    function list(rows, linked) {
+      out.push('<ul class="siblings">');
+      rows.slice(0, 50).forEach(function (row) {
+        var meta = [datasetName(row._ds), row.publisher, row.year ? String(row.year) : '']
+          .filter(Boolean)
+          .join(' · ');
+        var title = escapeHtml(displayTitle(row) || '無題');
         out.push(
-          '<p class="section-note">本目錄把各資料集並列保存，不作合併，因此同一本書可能有多筆紀錄；書名或會以不同方式著錄，' +
-            '套書各冊亦往往共用一個 ISBN。瀏覽時，書名、副題及出版年份完全相同的紀錄會共用一張卡片，其餘各自顯示。</p>'
+          '<li>' + (linked ? '<a href="' + escapeAttr(BookUrl.href(row)) + '">' + title + '</a>' : title) +
+            (row.subtitle ? ' <span class="siblings-sub">' + escapeHtml(row.subtitle) + '</span>' : '') +
+            '<span class="siblings-meta">' + escapeHtml(meta) + '</span></li>'
         );
-        out.push('<ul class="siblings">');
-        list.slice(0, 50).forEach(function (row) {
-          var meta = [datasetName(row._ds), row.publisher, row.year ? String(row.year) : '']
-            .filter(Boolean)
-            .join(' · ');
-          out.push(
-            '<li><a href="#/book/' + escapeAttr(row.id) + '">' +
-              escapeHtml(displayTitle(row) || '無題') +
-              '</a>' +
-              (row.subtitle ? ' <span class="siblings-sub">' + escapeHtml(row.subtitle) + '</span>' : '') +
-              '<span class="siblings-meta">' + escapeHtml(meta) + '</span></li>'
-          );
-        });
-        out.push('</ul>');
-        if (list.length > 50) {
-          out.push('<p class="section-note">共 ' + fmt(list.length) + ' 筆，以上為其中 50 筆。</p>');
-        }
-        host.innerHTML = out.join('');
-      })
-      .catch(function () {});
+      });
+      out.push('</ul>');
+      if (rows.length > 50) out.push('<p class="section-note">共 ' + fmt(rows.length) + ' 筆，以上為其中 50 筆。</p>');
+    }
+
+    if (found.siblings.length) {
+      out.push('<h2 class="section-title">相同 ISBN 的其他書刊</h2>');
+      out.push('<p class="section-note">套書各冊往往共用一個 ISBN，每冊各有一頁。</p>');
+      list(found.siblings, true);
+    }
+    if (found.same.length > 1) {
+      out.push('<h2 class="section-title">本頁合併的紀錄</h2>');
+      out.push('<p class="section-note">同一本書在不同資料集各有紀錄，書名的著錄方式或有不同。本頁以第一筆為主，並以其他紀錄補充欠缺的資料。</p>');
+      list(found.same, false);
+    }
+    host.innerHTML = out.join('');
   }
 
   function fetchFull(row) {
@@ -3769,7 +3934,7 @@
       '<img class="scan-one-img" src="' + strip.thumb + '" alt="第 ' + (scan.current + 1) + ' 條書脊" />' +
       '<div class="scan-ask">' +
       (strip.state === 'done' && strip.book
-        ? '<p class="scan-settled">已加入：<a href="#/book/' + escapeAttr(strip.book.id) + '">' +
+        ? '<p class="scan-settled">已加入：<a href="' + escapeAttr(BookUrl.href(strip.book)) + '">' +
           escapeHtml(displayTitle(strip.book)) + '</a> ' +
           '<button class="linkish" id="scan-undo" type="button">撤回</button></p>'
         : '') +
@@ -4387,7 +4552,7 @@
   function wireShelfActions(ids) {
     var share = document.getElementById('shelf-share');
     share.addEventListener('click', function () {
-      var url = location.origin + location.pathname + '#/shelf?s=' + encodeShelf(ids);
+      var url = location.origin + '/#/shelf?s=' + encodeShelf(ids);
       copyText(url).then(function (ok) {
         share.textContent = ok ? '已複製連結 ✓' : '請手動複製';
         if (!ok) window.prompt('複製這個連結來分享書架：', url);

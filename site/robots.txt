@@ -2,12 +2,10 @@
 #
 # Everything here is public book metadata and meant to be found.
 #
-# The catalogue itself is a single-page app routed on the URL hash, which is
-# not an address a crawler can index. So the browsable scopes are also
-# published as ordinary pages — one per publisher, category, dataset, year
-# and language — generated at publish time by tools/build-pages.js and listed
-# in the sitemap. /browse/ is the index of them, and the app's footer links
-# to it, so none of them depends on the sitemap alone to be found.
+# Each book has a page at /book/<isbn>, written by workers/search/page.js.
+# The browsable scopes have one each too — per publisher, category, dataset,
+# year and language — generated at publish time by tools/build-pages.js.
+# Both are listed in the sitemap, and /browse/ is the index of the scopes.
 
 User-agent: *
 Allow: /

@@ -19,6 +19,7 @@
  */
 
 const { execFile } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
 const DB = path.join(__dirname, '..', '..', 'site', 'data', 'books.db');
@@ -93,9 +94,25 @@ function send(res, status, body) {
 
 /** Handles the request, or returns false so the static server can have it. */
 function handle(req, res, url) {
+  if (url.pathname.startsWith('/book/')) {
+    // The page the Worker writes in production, around the local index.html.
+    const shell = () => fs.promises.readFile(path.join(__dirname, '..', '..', 'site', 'index.html'), 'utf8');
+    import('../../workers/search/page.js')
+      .then((P) => P.bookPage(new Request('http://localhost' + req.url), devEnv(), shell))
+      .then(async (out) => {
+        const headers = Object.fromEntries(out.headers);
+        if (headers.location) headers.location = headers.location.replace(/^https:\/\/[^/]+/, '');
+        res.writeHead(out.status, headers);
+        res.end(await out.text());
+      })
+      .catch((err) => send(res, 500, { error: String((err && err.message) || err) }));
+    return true;
+  }
   if (url.pathname === '/api/record') {
     worker()
-      .then((W) => W.bookRecord(devEnv(), url.searchParams.get('id') || ''))
+      .then((W) => (url.searchParams.has('key')
+        ? W.findBook(devEnv(), url.searchParams.get('key')).then((b) => b || { row: null })
+        : W.bookRecord(devEnv(), url.searchParams.get('id') || '')))
       .then((out) => send(res, 200, out), (err) => send(res, 500, { error: String((err && err.message) || err) }));
     return true;
   }
@@ -117,7 +134,7 @@ function handle(req, res, url) {
 
       const env = devEnv();
       const where = W.buildWhere(q, filters);
-      const rows = await W.page(env, where, sort, limit, offset);
+      const rows = await W.withPaths(env, await W.page(env, where, sort, limit, offset));
       const total = await W.count(env, where, filters);
       const facets = wantFacets ? await W.facetCounts(env, where, filters) : {};
 

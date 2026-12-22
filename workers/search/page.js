@@ -1,0 +1,129 @@
+/**
+ * justbooks.store/book/<key>, as a page.
+ *
+ * The site is static files on GitHub Pages and this Worker sits in front of
+ * /book/* only (the route is set in the Cloudflare dashboard; docs/book-urls.md).
+ * It takes the site's own index.html and writes the book into it: the title
+ * and cover a shared link previews with, the canonical address and schema.org
+ * data for search engines, and the record itself, so the app draws the page
+ * without asking for it again.
+ */
+import BookUrl from '../../site/book-url.js';
+import { findBook } from './book.js';
+
+export const SITE = 'https://justbooks.store';
+
+const esc = (s) => String(s === null || s === undefined ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// JSON inside <script>: a title holding "</script>" must not end it.
+const embed = (data) => JSON.stringify(data).replace(/</g, '\\u003c');
+
+async function siteShell() {
+  const res = await fetch(SITE + '/', { cf: { cacheTtl: 60, cacheEverything: true } });
+  if (!res.ok) throw new Error('site answered ' + res.status);
+  return res.text();
+}
+
+export async function bookPage(request, env, shell = siteShell) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+  const url = new URL(request.url);
+  let key = url.pathname.replace(/^\/book\/?/, '').replace(/\/$/, '');
+  try { key = decodeURIComponent(key); } catch (err) { /* not encoded properly: no such book */ }
+  if (!key) return redirect('/');
+
+  let book = null;
+  let failed = false;
+  try {
+    book = await findBook(env, key);
+  } catch (err) {
+    // The app still opens and tries the catalogue itself. 503 tells a crawler
+    // to come back rather than to forget the page.
+    console.error('book page', key, err && err.message);
+    failed = true;
+  }
+  if (book && url.pathname !== '/book/' + book.path) return redirect('/book/' + book.path + url.search);
+
+  const html = await shell();
+  return new Response(request.method === 'HEAD' ? null : book ? render(html, book) : plain(html), {
+    status: book ? 200 : failed ? 503 : 404,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': book ? 'public, max-age=300' : 'no-store',
+    },
+  });
+}
+
+/* Permanent, but not for ever: an address can move again if a later import
+ * tells two books apart, and browsers keep a bare 301 indefinitely. */
+function redirect(to) {
+  return new Response(null, { status: 301, headers: { location: SITE + to, 'cache-control': 'public, max-age=86400' } });
+}
+
+const plain = (html) => put(html, '</head>', '<meta name="robots" content="noindex" />\n  </head>');
+
+/** Replaces one known piece of index.html, leaving the page as it was if it is gone. */
+function put(html, find, by) {
+  return html.replace(find, () => by);
+}
+
+function meta(html, attr, name, value) {
+  return put(html, new RegExp('<meta ' + attr + '="' + name + '" content="[^"]*" ?/?>'),
+    '<meta ' + attr + '="' + name + '" content="' + esc(value) + '" />');
+}
+
+export function render(html, book) {
+  const { row } = book;
+  const title = BookUrl.titleOf(row) || '無題';
+  const full = title + (row.subtitle ? '：' + row.subtitle : '');
+  const by = [row.authors, row.publisher, row.year].filter(Boolean).join(' · ');
+  const isbn = BookUrl.isbnOf(row);
+  const desc = [by, isbn && 'ISBN ' + isbn, '在義守書店查看資料、購買或轉讓二手書。'].filter(Boolean).join('。').replace(/。。/g, '。');
+  const url = SITE + '/book/' + book.path;
+  const image = /^https:\/\//.test(row.cover || '') ? row.cover : SITE + '/icons/icon-512.png';
+
+  html = put(html, /<title>[^<]*<\/title>/, '<title>' + esc(title) + ' — 義守書店</title>');
+  html = meta(html, 'name', 'description', desc);
+  html = meta(html, 'property', 'og:type', 'book');
+  html = meta(html, 'property', 'og:title', full);
+  html = meta(html, 'property', 'og:description', desc);
+  html = meta(html, 'property', 'og:image', image);
+  html = meta(html, 'property', 'og:url', url);
+  html = meta(html, 'name', 'twitter:title', full);
+  html = meta(html, 'name', 'twitter:description', desc);
+  html = meta(html, 'name', 'twitter:image', image);
+  html = put(html, '</head>',
+    '<link rel="canonical" href="' + esc(url) + '" />\n' +
+    '    <script type="application/ld+json">' + embed(schemaOrg(book, full, url)) + '</script>\n  </head>');
+
+  // What a crawler that runs no scripts reads. The app replaces it at once.
+  html = put(html, '<div id="browse-view">', '<div id="browse-view" hidden>');
+  html = put(html, '<div id="detail-view" hidden></div>',
+    '<div id="detail-view"><div class="detail"><h1>' + esc(title) + '</h1>' +
+      (row.subtitle ? '<p class="sub">' + esc(row.subtitle) + '</p>' : '') +
+      (by ? '<p class="byline">' + esc(by) + '</p>' : '') +
+      (isbn ? '<p>ISBN ' + isbn + '</p>' : '') +
+      (book.siblings.length
+        ? '<ul class="siblings">' + book.siblings.map((s) =>
+          '<li><a href="/book/' + esc(s.path) + '">' + esc(BookUrl.titleOf(s)) + '</a></li>').join('') + '</ul>'
+        : '') +
+      '</div></div>\n      <script type="application/json" id="book-data">' + embed(book) + '</script>');
+  return html;
+}
+
+function schemaOrg({ row }, name, url) {
+  const authors = String(row.authors || '').split(', ').filter(Boolean);
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Book',
+    '@id': url,
+    url,
+    name,
+    ...(authors.length ? { author: authors.map((a) => ({ '@type': 'Person', name: a })) } : {}),
+    ...(row.publisher ? { publisher: { '@type': 'Organization', name: row.publisher } } : {}),
+    ...(row.year ? { datePublished: String(row.year) } : {}),
+    ...(BookUrl.isbnOf(row) ? { isbn: row.isbn } : {}),
+    ...(row.language && row.language !== 'und' ? { inLanguage: row.language } : {}),
+    ...(/^https:\/\//.test(row.cover || '') ? { image: row.cover } : {}),
+  };
+}

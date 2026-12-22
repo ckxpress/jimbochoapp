@@ -27,6 +27,8 @@ const fs = require('fs');
 const path = require('path');
 /* One implementation of the slug, shared with the app so a link in the
    catalogue and the file this writes cannot disagree. */
+const zlib = require('zlib');
+const BookUrl = require('../site/book-url.js');
 const { scopeSlug, SCOPE_PLACEHOLDERS, SCOPE_DIR } = require('../site/scope-path.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -82,6 +84,46 @@ function appLink(facet, value) {
 }
 
 /* ------------------------------------------------------------- scope set */
+
+/* Every record of the catalogue, from the shards in git, sorted into books.
+ * `isbns` have a page at /book/<isbn>; `volumes` are the ids of the later
+ * volumes of a set, which share their ISBN with that page and are not on it. */
+function catalogue(manifest) {
+  const byIsbn = new Map();
+  for (const ds of manifest.datasets) {
+    for (const file of ds.files.index) {
+      for (const row of JSON.parse(fs.readFileSync(path.join(ROOT, 'site', 'data', file), 'utf8'))) {
+        const isbn = BookUrl.isbnOf(row);
+        if (!isbn) continue;
+        if (!byIsbn.has(isbn)) byIsbn.set(isbn, []);
+        byIsbn.get(isbn).push(row);
+      }
+    }
+  }
+  const volumes = new Set();
+  for (const rows of byIsbn.values()) {
+    if (rows.length < 2) continue;
+    for (const book of BookUrl.books(rows).slice(1)) for (const row of book) volumes.add(row.id);
+  }
+  return { isbns: [...byIsbn.keys()].sort(), volumes };
+}
+
+/* Marks those volumes in the precomputed views the app opens with, which
+ * otherwise have only the ISBN to link by. Rows from the API know already. */
+function markVolumes(manifest, volumes) {
+  const dir = path.join(DEST, 'data');
+  const files = fs.readdirSync(path.join(dir, manifest.pages.dir)).map((f) => path.join(dir, manifest.pages.dir, f));
+  if (manifest.firstPage) files.push(path.join(dir, manifest.firstPage.file));
+  for (const file of files) {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    let hit = false;
+    for (const view of [data].concat(Object.values(data.scopes || {}))) {
+      if (!Array.isArray(view.rows)) continue;
+      for (const row of view.rows) if (volumes.has(row.id)) { row.vol = 1; hit = true; }
+    }
+    if (hit) fs.writeFileSync(file, JSON.stringify(data));
+  }
+}
 
 function scopeList(manifest) {
   const seen = new Map();   // slug path -> scope, to catch collisions
@@ -182,7 +224,7 @@ function bookItem(row) {
     : '<span class="noc" aria-hidden="true" style="background:linear-gradient(150deg,hsl(' +
       h + ' 42% 42%),hsl(' + ((h + 38) % 360) + ' 38% 28%))"></span>';
   return '<li class="b">' +
-    '<a href="/#/book/' + encodeURIComponent(row.id) + '">' + cover +
+    '<a href="' + esc(BookUrl.href(row)) + '">' + cover +
     '<span class="t">' + esc(title) + '</span>' +
     (row.subtitle ? '<span class="s">' + esc(row.subtitle) + '</span>' : '') +
     '</a>' +
@@ -215,6 +257,7 @@ function jsonLd(scope, name, url) {
           item: {
             '@type': 'Book',
             name: r.title || '',
+            url: ORIGIN + BookUrl.href(r),
             ...(authorsOf(r) ? { author: { '@type': 'Person', name: authorsOf(r) } } : {}),
             ...(r.publisher ? { publisher: { '@type': 'Organization', name: r.publisher } } : {}),
             ...(r.isbn ? { isbn: r.isbn } : {}),
@@ -344,7 +387,11 @@ function main() {
     throw new Error('manifest has no pages.scopes — run npm run build:db first');
   }
 
+  const { isbns, volumes } = catalogue(manifest);
+  markVolumes(manifest, volumes);
+
   const scopes = scopeList(manifest);
+  for (const s of scopes) for (const row of s.rows) if (volumes.has(row.id)) row.vol = 1;
   for (const s of scopes) s.name = displayName(s, datasets);
 
   const groups = {};
@@ -377,13 +424,39 @@ function main() {
 
   const urls = [ORIGIN + '/', ORIGIN + '/browse/']
     .concat(scopes.map((s) => ORIGIN + href(s.dir)));
-  fs.writeFileSync(path.join(DEST, 'sitemap.xml'), sitemap(urls));
+  fs.writeFileSync(path.join(DEST, 'sitemap-pages.xml'), sitemap(urls));
+
+  // Books only once the Worker answers for them (publish-dir.sh asks): until
+  // then GitHub Pages serves each with status 404, and listing 347,000 of
+  // those is how a site teaches a crawler to stop asking.
+  const maps = ['sitemap-pages.xml'];
+  if (process.env.BOOK_PAGES === '1') {
+    for (let i = 0; i < isbns.length; i += SITEMAP_MAX) {
+      const name = 'sitemap-books-' + (i / SITEMAP_MAX + 1) + '.xml.gz';
+      const part = isbns.slice(i, i + SITEMAP_MAX).map((isbn) => ORIGIN + '/book/' + isbn);
+      fs.writeFileSync(path.join(DEST, name), zlib.gzipSync(sitemap(part)));
+      maps.push(name);
+    }
+  }
+  fs.writeFileSync(path.join(DEST, 'sitemap.xml'), sitemapIndex(maps));
 
   console.log('  ' + written.toLocaleString('en-US') + ' pages → ' + DEST);
   for (const [facet, list] of Object.entries(groups)) {
     console.log('    ' + FACETS[facet].label.padEnd(6) + String(list.length).padStart(5));
   }
-  console.log('  sitemap.xml: ' + urls.length.toLocaleString('en-US') + ' URLs');
+  console.log('  sitemap.xml: ' + urls.length.toLocaleString('en-US') + ' pages, ' +
+    (maps.length > 1 ? isbns.length.toLocaleString('en-US') + ' books' : 'no books'));
+}
+
+// The protocol's own limit on one sitemap file.
+const SITEMAP_MAX = 50000;
+
+function sitemapIndex(names) {
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<!-- Generated by tools/build-pages.js. Do not edit. -->\n' +
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    names.map((n) => '  <sitemap><loc>' + ORIGIN + '/' + n + '</loc></sitemap>').join('\n') +
+    '\n</sitemapindex>\n';
 }
 
 function sitemap(urls) {

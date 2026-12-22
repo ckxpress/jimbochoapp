@@ -18,13 +18,17 @@
  */
 
 import { handleMarket } from './market.js';
+import { COLUMNS, findBook, withPaths } from './book.js';
+import { bookPage } from './page.js';
+
+export { COLUMNS, findBook, withPaths };
 
 /* Bumped by hand whenever this file changes, and returned with every search
  * response, so what is running can be told apart from what is in the
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-22';
+const VERSION = '2026-12-23';
 
 const PAGE_MAX = 60;
 
@@ -58,11 +62,6 @@ export const FACET_SQL = {
   availability: "CASE WHEN forsale = 1 THEN 'sale' WHEN forsale = 0 THEN 'nosale' ELSE '' END",
   identifier: "CASE WHEN isbn <> '' THEN 'isbn' ELSE '' END",
 };
-
-export const COLUMNS =
-  'b.id, b.dataset, b.title, b.parallel_title, b.subtitle, b.authors, b.publisher,' +
-  ' b.year, b.isbn, b.classification, b.language, b.series, b.ref, b.src,' +
-  ' b.price, b.currency, b.forsale, b.cover';
 
 /* What a request actually costs, counted by the only party that knows.
  *
@@ -145,8 +144,17 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsFor(request) });
     }
+    if (url.pathname === '/book' || url.pathname.startsWith('/book/')) return bookPage(request, env);
     if (url.pathname === '/api/record') {
       try {
+        // key: any address a book page can have. id: one record, as the site
+        // asked before Dec 2026; kept for pages still open from then.
+        const key = url.searchParams.get('key');
+        if (key !== null) {
+          return json({ ...((await findBook(env, key)) || { row: null }), v: VERSION }, 200, {
+            'cache-control': 'public, max-age=300',
+          });
+        }
         const id = url.searchParams.get('id') || '';
         return json({ ...(await bookRecord(env, id)), v: VERSION }, 200, {
           'cache-control': 'public, max-age=300',
@@ -214,7 +222,7 @@ export default {
       // Answered here so the shelf does not depend on the catalogue file.
       const idsParam = url.searchParams.get('ids');
       if (idsParam !== null) {
-        const rows = await booksByIds(metered, idsParam.split(',').filter(Boolean).slice(0, IDS_MAX));
+        const rows = await withPaths(metered, await booksByIds(metered, idsParam.split(',').filter(Boolean).slice(0, IDS_MAX)));
         return json({ rows, total: rows.length, v: VERSION }, 200, {
           'cache-control': 'public, max-age=300',
           'x-rows-read': String(meter.rows),
@@ -224,7 +232,7 @@ export default {
 
       const where = buildWhere(q, filters);
       if (heldParam === '1') {
-        const held = await heldBooks(metered, where, sort, HELD_MAX);
+        const held = await withPaths(metered, await heldBooks(metered, where, sort, HELD_MAX));
         return json({ rows: held, total: held.length, v: VERSION }, 200, {
           'cache-control': 'public, max-age=300',
           'x-rows-read': String(meter.rows),
@@ -234,15 +242,18 @@ export default {
       const rows = heldParam === 'off' || sort !== 'relevance'
         ? await page(metered, where, sort, limit, offset)
         : await heldFirstPage(metered, where, sort, limit, offset);
-      const total = await count(metered, where, filters);
-      const facets = wantFacets ? await facetCounts(metered, where, filters) : {};
+      const [placed, total, facets] = await Promise.all([
+        withPaths(metered, rows),
+        count(metered, where, filters),
+        wantFacets ? facetCounts(metered, where, filters) : {},
+      ]);
 
       const res = json(
         // facetScan so the client marks ≈ at the cap the API actually used.
         // The file backend has its own, larger cap: reading 600 rows is
         // cheap there and expensive here, and a client that assumed one
         // number for both would mark the wrong counts approximate.
-        { rows, total: total.n, totalExact: total.exact, facetScan: FACET_SCAN_CAP, facets, v: VERSION },
+        { rows: placed, total: total.n, totalExact: total.exact, facetScan: FACET_SCAN_CAP, facets, v: VERSION },
         200,
         {
           // Short, because the catalogue is rebuilt and the same URL must not
