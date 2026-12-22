@@ -4905,7 +4905,7 @@
    * only way to express "the visitor overrode the system" is to give both tags
    * the same colour; clearing the override puts each back to its own.
    */
-  var THEME_COLOR = { light: '#ffffff', dark: '#1e1e18' };
+  var THEME_COLOR = { light: '#f9f9f9', dark: '#131313' };
 
   function syncThemeColor(theme) {
     var light = document.getElementById('tc-light');

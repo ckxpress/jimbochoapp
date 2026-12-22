@@ -1,18 +1,24 @@
 /* ---------- tokens ---------- */
 :root {
-  --bg: #f7f6f3;
+  --bg: #f9f9f9;
   --bg-elev: #ffffff;
-  --bg-sunken: #efece6;
-  --text: #1b1a17;
-  --text-soft: #5f5b53;
-  --text-faint: #8b857a;
-  --line: #e2ded5;
-  --line-strong: #cfc9bd;
-  --accent: #8a3324;
-  --accent-soft: #f3e7e3;
-  --accent-text: #ffffff;
-  --focus: #2f6fed;
-  --shadow: 0 1px 2px rgba(24, 20, 12, 0.06), 0 8px 24px rgba(24, 20, 12, 0.06);
+  --bg-sunken: #efefef;
+  --text: #131313;
+  --text-soft: #4f4f4f;
+  --text-faint: #6b6b6b;
+  --line: #e2e2e2;
+  --line-strong: #c9c9c9;
+  /* The mint accent is a fill, always under --accent-text. It is too pale to
+     read as text on the light background, so anything drawn in the accent
+     (links, prices, dots, outlines) uses --accent-ink instead. */
+  --accent: #50e3c2;
+  --accent-soft: #dcf9f3;
+  --accent-text: #131313;
+  --accent-ink: #131313;
+  --danger: #a8261c;
+  --danger-soft: #fbe9e7;
+  --focus: var(--accent-ink);
+  --shadow: 0 1px 2px rgba(19, 19, 19, 0.06), 0 8px 24px rgba(19, 19, 19, 0.06);
   --radius: 10px;
   --maxw: 1360px;
   --sans: ui-sans-serif, -apple-system, "Segoe UI", "Helvetica Neue", "PingFang HK", "Noto Sans CJK HK",
@@ -21,33 +27,39 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: #14140f;
-  --bg-elev: #1e1e18;
-  --bg-sunken: #26251d;
-  --text: #f0ece2;
-  --text-soft: #b7b1a3;
-  --text-faint: #8a8477;
-  --line: #33322a;
-  --line-strong: #4a483c;
-  --accent: #e0866f;
-  --accent-soft: #3a251f;
-  --accent-text: #1a1410;
+  --bg: #131313;
+  --bg-elev: #1d1d1d;
+  --bg-sunken: #272727;
+  --text: #f9f9f9;
+  --text-soft: #bdbdbd;
+  --text-faint: #939393;
+  --line: #303030;
+  --line-strong: #484848;
+  --accent: #50e3c2;
+  --accent-soft: #17382f;
+  --accent-text: #131313;
+  --accent-ink: #50e3c2;
+  --danger: #ff9d91;
+  --danger-soft: #3d201d;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #14140f;
-    --bg-elev: #1e1e18;
-    --bg-sunken: #26251d;
-    --text: #f0ece2;
-    --text-soft: #b7b1a3;
-    --text-faint: #8a8477;
-    --line: #33322a;
-    --line-strong: #4a483c;
-    --accent: #e0866f;
-    --accent-soft: #3a251f;
-    --accent-text: #1a1410;
+    --bg: #131313;
+    --bg-elev: #1d1d1d;
+    --bg-sunken: #272727;
+    --text: #f9f9f9;
+    --text-soft: #bdbdbd;
+    --text-faint: #939393;
+    --line: #303030;
+    --line-strong: #484848;
+    --accent: #50e3c2;
+    --accent-soft: #17382f;
+    --accent-text: #131313;
+    --accent-ink: #50e3c2;
+    --danger: #ff9d91;
+    --danger-soft: #3d201d;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
   }
 }
@@ -310,7 +322,7 @@ a {
   border: 0;
   padding: 0;
   font: inherit;
-  color: var(--accent);
+  color: var(--accent-ink);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -416,7 +428,7 @@ a {
   color: var(--text);
 }
 .opt input {
-  accent-color: var(--accent);
+  accent-color: var(--accent-ink);
   margin: 0;
   flex: 0 0 auto;
 }
@@ -513,7 +525,7 @@ a {
   gap: 6px;
   font-size: 12px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   border: 1px solid transparent;
   border-radius: 999px;
   padding: 3px 6px 3px 10px;
@@ -584,7 +596,7 @@ a {
 }
 .meta-link:hover,
 .meta-link:focus-visible {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-decoration-style: solid;
   text-decoration-color: currentColor;
 }
@@ -712,15 +724,15 @@ a {
   border-radius: 50%;
   margin-right: 5px;
   vertical-align: 1px;
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-ink);
 }
 .grid.list .card-dupes {
   font-size: 12.5px;
 }
 
 mark {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: inherit;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text);
   border-radius: 3px;
   padding: 0 1px;
 }
@@ -789,8 +801,8 @@ a.tag-link {
 }
 a.tag-link:hover,
 a.tag-link:focus-visible {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-ink);
+  border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
 }
 
 .more {
@@ -853,7 +865,7 @@ a.tag-link:focus-visible {
   margin: 0 0 16px;
 }
 .detail .byline a {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 /* In the metadata tables the links sit in ordinary body text, so they need
    the same underline the cards use rather than relying on colour alone. */
@@ -862,7 +874,7 @@ a.tag-link:focus-visible {
 }
 .meta-table .meta-link:hover,
 .meta-table .meta-link:focus-visible {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .lede {
   font-size: 15px;
@@ -1187,7 +1199,7 @@ a.tag-link:focus-visible {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--accent-ink);
   }
   #browse-view {
     grid-template-columns: minmax(0, 1fr);
@@ -1276,7 +1288,7 @@ a.tag-link:focus-visible {
   font-size: 15px;
   line-height: 1;
   color: #fff;
-  background: rgba(20, 18, 14, 0.62);
+  background: rgba(19, 19, 19, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 50%;
   cursor: pointer;
@@ -1285,7 +1297,7 @@ a.tag-link:focus-visible {
 }
 .own-icon:hover {
   transform: scale(1.08);
-  background: rgba(20, 18, 14, 0.85);
+  background: rgba(19, 19, 19, 0.85);
 }
 .own-icon.owned,
 .own-icon.owned:hover {
@@ -1306,8 +1318,8 @@ a.tag-link:focus-visible {
   cursor: pointer;
 }
 .own-inline:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
 }
 .own-inline.owned {
   background: var(--accent);
@@ -1332,7 +1344,7 @@ a.tag-link:focus-visible {
 }
 .own-long.owned {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .shelf {
@@ -1383,7 +1395,7 @@ a.tag-link:focus-visible {
 .price-value {
   font-size: 14px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
 }
 .price-value.unpriced {
@@ -1402,7 +1414,7 @@ a.tag-link:focus-visible {
   text-underline-offset: 3px;
 }
 .price-edit:hover {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .price-dialog {
@@ -1416,7 +1428,7 @@ a.tag-link:focus-visible {
   box-shadow: var(--shadow);
 }
 .price-dialog::backdrop {
-  background: rgba(10, 8, 6, 0.55);
+  background: rgba(19, 19, 19, 0.55);
 }
 .price-dialog h3 {
   font-family: var(--serif);
@@ -1488,7 +1500,7 @@ a.tag-link:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .install-btn svg {
   width: 16px;
@@ -1573,7 +1585,7 @@ a.tag-link:focus-visible {
   box-shadow: var(--shadow);
 }
 .install-sheet::backdrop {
-  background: rgba(16, 14, 10, 0.44);
+  background: rgba(19, 19, 19, 0.44);
 }
 .is-head {
   display: flex;
@@ -1615,7 +1627,7 @@ a.tag-link:focus-visible {
   height: 21px;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -1634,7 +1646,7 @@ a.tag-link:focus-visible {
   stroke-linejoin: round;
   vertical-align: -2px;
   margin: 0 1px;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .is-note {
   margin: 16px 0 0;
@@ -1787,7 +1799,7 @@ a.tag-link:focus-visible {
   margin: 0 0 6px;
 }
 .scan-warn {
-  color: var(--accent);
+  color: var(--danger);
   font-size: 13.5px;
   margin: 10px 0;
 }
@@ -1862,7 +1874,7 @@ a.tag-link:focus-visible {
   border-radius: 2px;
 }
 .scan-strip.current {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 .scan-strip.is-done img,
 .scan-strip.is-skipped img {
@@ -1874,7 +1886,7 @@ a.tag-link:focus-visible {
   text-align: center;
   font-size: 15px;
   line-height: 1;
-  color: var(--accent-text);
+  color: #fff;
   text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
 }
 
@@ -1989,7 +2001,7 @@ a.tag-link:focus-visible {
 }
 .scan-conf.high {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .scan-exact {
@@ -2153,7 +2165,7 @@ a.tag-link:focus-visible {
 }
 .mk-tag.mk-good {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .mk-quote {
   margin: 4px 0;
@@ -2165,8 +2177,8 @@ a.tag-link:focus-visible {
 .mk-error {
   padding: 8px 12px;
   border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .mk-messages {
   list-style: none;

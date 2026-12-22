@@ -336,17 +336,17 @@ cp site/icons/icon-32.png  site/favicon.png
 
 `icon-maskable-512.png` is a separate build for Android's adaptive masks,
 which crop to a circle inscribed in the middle 80%. The artwork is scaled to
-410px and padded back out to 512 with the same `#BE4E30`, so the mask only ever
+410px and padded back out to 512 with the same black, so the mask only ever
 eats panel colour:
 
 ```bash
 sips -Z 410 site/icons/icon-1600.png --out /tmp/inner.png
-sips -p 512 512 --padColor BE4E30 /tmp/inner.png --out site/icons/icon-maskable-512.png
+sips -p 512 512 --padColor 000000 /tmp/inner.png --out site/icons/icon-maskable-512.png
 ```
 
-The panel colour `#BE4E30` is the manifest's `theme_color` and
-`background_color`, so the Android splash screen is the same terracotta the
-icon sits on. The `theme-color` **meta** tags are deliberately different — see
+The manifest's `theme_color` and `background_color` are the site's primary
+colour, `#131313`, so the Android splash screen is close to the black the icon
+sits on. The `theme-color` **meta** tags are deliberately different — see
 below.
 
 ## Installing it as an app
@@ -387,8 +387,8 @@ who wants it sooner.
 
 Two more details worth knowing:
 
-- The `theme-color` metas track the **top bar** (`#ffffff` / `#1e1e18`), not the
-  brand terracotta, so in an installed window the status bar blends into the
+- The `theme-color` metas track the **top bar** (`#f9f9f9` / `#131313`), not the
+  manifest colour, so in an installed window the status bar blends into the
   page instead of sitting on it as a stripe. A browser uses the first
   `theme-color` whose `media` matches, so the only way to express "the visitor
   overrode the system theme" is to give both tags the same colour — which is
