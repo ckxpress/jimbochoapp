@@ -34,10 +34,9 @@
   }
 
   /** The username in an address, still encoded, or null if it is not one.
-   * Some apps write the @ of a shared link as %40. /node/ is where these
-   * pages were for a few hours on 22 Dec 2026. */
+   * Some apps write the @ of a shared link as %40. */
   function keyIn(pathname) {
-    var m = /^\/(?:@|%40|node\/)([^/]+)\/?$/i.exec(pathname);
+    var m = /^\/(?:@|%40)([^/]+)\/?$/i.exec(pathname);
     return m ? m[1] : null;
   }
 

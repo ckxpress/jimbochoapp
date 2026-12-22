@@ -760,11 +760,11 @@ env.OPEN_SIGNUP = '';
   check('/@ckxpress is a page', res.status === 200 && html.includes('(@ckxpress) — 義守書店</title>') &&
     html.includes('content="https://justbooks.store/@ckxpress"') && html.includes('likerland.workers.dev' + r.json.user.avatar) &&
     html.includes('noindex') && !html.includes('<b>$&'), res.status);
-  for (const p of ['/@' + first, '/@CKXpress', '/%40ckxpress', '/@seller-a', '/@ckxpress/', '/node/ckxpress', '/node/' + first]) {
+  for (const p of ['/@' + first, '/@CKXpress', '/%40ckxpress', '/@seller-a', '/@ckxpress/']) {
     res = await open(p);
     check(p + ' leads there', res.status === 302 && res.headers.get('location') === 'https://justbooks.store/@ckxpress', res.status);
   }
-  for (const [p, name] of [['/@ckxpress', 'ckxpress'], ['/%40ckxpress', 'ckxpress'], ['/node/ckxpress/', 'ckxpress'], ['/@', null], ['/isbn/1', null], ['/', null]]) {
+  for (const [p, name] of [['/@ckxpress', 'ckxpress'], ['/%40ckxpress', 'ckxpress'], ['/node/ckxpress', null], ['/@', null], ['/isbn/1', null], ['/', null]]) {
     check('the app reads ' + p, UserUrl.keyIn(p) === name, UserUrl.keyIn(p));
   }
   res = await worker.fetch(new Request('https://justbooks.store/@'), env, {});
