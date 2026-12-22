@@ -826,18 +826,29 @@
           "period": "2026-09"
         },
         {
-          "url": "https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/202610_isbn.csv",
-          "altUrls": [],
+          "url": "https://www.ncl.edu.tw/OpenDataFile/0Q169585372033888603/8eaff234-3743-4ba0-9619-903904ed0a23",
+          "altUrls": [
+            "https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/202610_isbn.csv"
+          ],
           "label": "2026-10",
           "language": "",
           "period": "2026-10"
         },
         {
-          "url": "https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/202611_isbn.csv",
-          "altUrls": [],
+          "url": "https://www.ncl.edu.tw/OpenDataFile/0Q169585372033888603/44af8a01-83a3-47df-80ca-8ccff54bc37b",
+          "altUrls": [
+            "https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/202611_isbn.csv"
+          ],
           "label": "2026-11",
           "language": "",
           "period": "2026-11"
+        },
+        {
+          "url": "https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/202612_isbn.csv",
+          "altUrls": [],
+          "label": "2026-12",
+          "language": "",
+          "period": "2026-12"
         }
       ]
     },
