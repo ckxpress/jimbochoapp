@@ -1,5 +1,5 @@
 -- Gives every record that an ISBN cannot name its permanent number, for the
--- address /book/b<n> (site/book-url.js): no ISBN, or one that other records
+-- address /isbn/na<n> (site/book-url.js): no ISBN, or one that other records
 -- share and that may turn out to be a set's.
 --
 -- Run after every deploy and every sync; only records without a number get

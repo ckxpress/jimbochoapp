@@ -1,8 +1,9 @@
 /**
- * justbooks.store/isbn/<isbn> and /book/<key>, as pages.
+ * justbooks.store/isbn/<key>, as a page. /book/<key> redirects there.
  *
  * The site is static files on GitHub Pages and this Worker sits in front of
- * /isbn/* and /book/* only (the routes are set in the Cloudflare dashboard; docs/book-urls.md).
+ * /isbn/* and /book/* only (the routes are set in the Cloudflare dashboard;
+ * docs/book-urls.md).
  * It takes the site's own index.html and writes the book into it: the title
  * and cover a shared link previews with, the canonical address and schema.org
  * data for search engines, and the record itself, so the app draws the page

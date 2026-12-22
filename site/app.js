@@ -448,8 +448,8 @@
 
   /* ---------------- routing ---------------- */
 
-  /* A book has a real path, /isbn/<isbn> or /book/b<number>, which the server can answer and a
-     search engine can list. Every other view is a hash on '/'. */
+  /* A book has a real path, /isbn/<isbn> or /isbn/na<number>, which the server can
+     answer and a search engine can list. Every other view is a hash on '/'. */
 
   var routed = null; // the address last drawn
 
@@ -470,7 +470,7 @@
   /**
    * Two addresses that mean another one. #/book/<id> is what books had until
    * Dec 2026, and is in links people have shared. And '#/shelf' set while on
-   * a book page lands on /book/…#/shelf.
+   * a book page lands on /isbn/…#/shelf.
    */
   function tidyAddress() {
     var old = /^#\/book\/([^?]+)/.exec(location.hash);
@@ -1278,7 +1278,7 @@
 
   /**
    * The same answer from a backend that only knows records: the JSON shards,
-   * or the file when the API is down. Neither holds the /book/b… numbers.
+   * or the file when the API is down. Neither holds the na… numbers.
    */
   function bookFrom(src, key) {
     var want = BookUrl.parse(key);

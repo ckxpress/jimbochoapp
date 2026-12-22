@@ -72,7 +72,7 @@ check('any of its records leads to the same address', d.path === '9786267792230'
 d = await api('/api/record?key=9789888317851');
 check('a set: the first volume has the ISBN', d.row.id === 'hkpl-2017:2017-1', d.row);
 check('and the unnumbered record of the set', d.same.length === 2 && d.same[1].id === '3ook:0xabc', d.same);
-const vol2 = 'b' + number('hkpl-2017:2017-2');
+const vol2 = BookUrl.numberKey(number('hkpl-2017:2017-2'));
 check('the other volume has its own number', d.siblings.length === 1 && d.siblings[0].path === vol2, d.siblings);
 d = await api('/api/record?key=' + vol2);
 check('which opens it, and links back', d.row.id === 'hkpl-2017:2017-2' && d.siblings[0].path === '9789888317851', d);
@@ -91,7 +91,7 @@ d = await api('/api/search?ids=hkpl-2025:1,hkpl-2017:2017-2,ncl-holdings:0053454
 const paths = Object.fromEntries(d.rows.map((r) => [r.id, r.path]));
 check('search results carry their address', paths['hkpl-2025:1'] === '9789620701238' &&
   paths['hkpl-2017:2017-2'] === vol2 && paths['hkpl-2017:2017-1'] === '9789888317851' &&
-  paths['ncl-holdings:005345438'] === 'b' + before, paths);
+  paths['ncl-holdings:005345438'] === BookUrl.numberKey(before), paths);
 
 /* ---- the page */
 let r = await get('/isbn/9786267792230');
@@ -106,17 +106,25 @@ for (const [from, to] of [
   ['978-626-7792-23-0', '9786267792230'],
   ['9786267792230/', '9786267792230'],
   ['ncl-nbinet%3A9786267792230', '9786267792230'],
-  ['ncl-holdings:005345438', 'b' + before],
+  ['ncl-holdings:005345438', BookUrl.numberKey(before)],
+  ['b' + before, BookUrl.numberKey(before)],
+  [BookUrl.numberKey(before), BookUrl.numberKey(before)],
   ['9620701232', '9789620701238'],
 ]) {
   r = await get('/book/' + from);
   check('/book/' + from + ' moves to ' + to, r.status === 301 && r.to === at(to), r);
 }
 r = await get('/isbn/' + vol2);
-check('a number under /isbn/ moves to /book/', r.status === 301 && r.to === 'https://justbooks.store/book/' + vol2, r);
+check('a numbered book has a page', /^na\d{6}$/.test(vol2) && r.status === 200 && r.html.includes('<link rel="canonical" href="https://justbooks.store/isbn/' + vol2 + '" />'), [vol2, r.status]);
+r = await get('/isbn/na' + before);
+check('without the zeros it moves', r.status === 301 && r.to === at(BookUrl.numberKey(before)), r);
+check('numbers are padded, and may grow', BookUrl.numberKey(48213) === 'na048213' && BookUrl.numberKey(1234567) === 'na1234567' &&
+  BookUrl.parse('na048213').number === 48213 && BookUrl.parse('na1234567').number === 1234567);
+r = await get('/isbn/na000000');
+check('there is no book 0', r.status === 404, r.status);
 r = await get('/isbn/978-626-7792-23-0');
 check('hyphens under /isbn/', r.status === 301 && r.to === 'https://justbooks.store/isbn/9786267792230', r);
-r = await get('/book/b' + number('ncl-nbinet:古文字-2013'));
+r = await get(BookUrl.at(BookUrl.numberKey(number('ncl-nbinet:古文字-2013'))));
 check('a hostile title stays text', r.status === 200 && !r.html.includes('<b>"') && r.html.includes('&lt;/script&gt;&lt;b&gt;&quot;$&amp;&quot;'), r.status);
 r = await get('/isbn/9789999999999');
 check('an unknown book is a 404 that still opens the app', r.status === 404 && r.html.includes('app.js') && r.html.includes('noindex'), r.status);
@@ -132,7 +140,7 @@ check('a database fault is a 503 with the app', res.status === 503 && (await res
 db.exec('DROP TABLE book_numbers');
 d = await api('/api/record?key=ncl-holdings:005345438');
 check('without numbers, the id is the address', d.path === 'ncl-holdings:005345438', d);
-check('BookUrl.href falls back the same way', BookUrl.href({ id: 'ncl-holdings:005345438' }) === '/book/ncl-holdings:005345438');
+check('BookUrl.href falls back the same way', BookUrl.href({ id: 'ncl-holdings:005345438' }) === '/isbn/ncl-holdings:005345438');
 
 console.log(failures ? '\n' + failures + ' failed' : '\nall passed');
 process.exit(failures ? 1 : 0);
