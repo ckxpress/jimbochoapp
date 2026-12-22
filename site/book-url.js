@@ -1,5 +1,5 @@
 /**
- * The address of a book: /isbn/<ISBN>, or /book/b<number> when the ISBN
+ * The address of a book: /isbn/<ISBN>, or /isbn/na<number> when the ISBN
  * cannot name it. One implementation for the browser, the Worker and the
  * build, because a link one of them writes must be a page the others know.
  *
@@ -120,12 +120,14 @@
     return encodeURIComponent(id).replace(/%3A/g, ':');
   }
 
-  /** The address for a key: an ISBN, b<number> or an id. */
-  function at(key) {
-    return (/^\d{13}$/.test(key) ? '/isbn/' : '/book/') + key;
-  }
+  /** The address for a key: an ISBN, na<number> or an id. */
+  function at(key) { return '/isbn/' + key; }
 
-  /** The key in an address, still encoded, or null if it is not a book's. */
+  /** The key for a book's permanent number: na048213. It grows past 999,999. */
+  function numberKey(n) { return 'na' + String(n).padStart(6, '0'); }
+
+  /** The key in an address, still encoded, or null if it is not a book's.
+   * /book/ is where books were on 22 Dec 2026. */
   function keyIn(pathname) {
     var m = /^\/(?:isbn|book)\/([^/]+)\/?$/.exec(pathname);
     return m ? m[1] : null;
@@ -154,14 +156,16 @@
   function parse(key) {
     key = String(key || '');
     if (key.indexOf(':') !== -1) return { id: key };
-    if (/^b[1-9]\d{0,14}$/.test(key)) return { number: Number(key.slice(1)) };
+    // b48213 is how na048213 was first written.
+    var number = /^(?:na0*|b)([1-9]\d{0,14})$/i.exec(key);
+    if (number) return { number: Number(number[1]) };
     var isbn = isbn13(key);
     return isbn ? { isbn: isbn } : { id: key };
   }
 
   var api = {
     isbnOf: isbnOf, books: books, sameBook: sameBook, combine: combine,
-    encodeId: encodeId, at: at, keyIn: keyIn, href: href, parse: parse, titleOf: titleOf,
+    encodeId: encodeId, at: at, numberKey: numberKey, keyIn: keyIn, href: href, parse: parse, titleOf: titleOf,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.BookUrl = api;

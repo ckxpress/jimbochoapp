@@ -42,7 +42,7 @@ async function numbersOf(env, ids) {
   }
 }
 
-const numbered = (id, numbers) => (numbers.has(id) ? 'b' + numbers.get(id) : BookUrl.encodeId(id));
+const numbered = (id, numbers) => (numbers.has(id) ? BookUrl.numberKey(numbers.get(id)) : BookUrl.encodeId(id));
 
 /** isbn -> every record that carries it. */
 async function sharing(env, isbns) {

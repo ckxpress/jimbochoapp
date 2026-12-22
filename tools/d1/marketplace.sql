@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 CREATE INDEX IF NOT EXISTS idx_invites_inviter ON invites(inviter_uid);
 
--- The number in /book/b<n>, for a book its ISBN cannot name. Handed out by
+-- The number in /isbn/na<n>, for a book its ISBN cannot name. Handed out by
 -- book-numbers.sql and by addBook(), once, and never reused: people share and
 -- bookmark these addresses, and the rowids in `books` change on a re-import.
 CREATE TABLE IF NOT EXISTS book_numbers (
