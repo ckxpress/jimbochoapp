@@ -1477,25 +1477,6 @@ a.tag-link:focus-visible {
 
 /* ---------- install to home screen / dock ---------- */
 
-.install-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-ink);
-}
-.install-btn svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.install-btn:hover {
-  background: var(--accent-soft);
-}
-
 /* The second-visit banner. Sits above the iOS home indicator rather than
    under it, which is why the inset is added to the padding. */
 .install-nudge {
@@ -1651,7 +1632,6 @@ a.tag-link:focus-visible {
 /* Running as an installed app: the install affordances are pointless, and the
    top bar wants the extra room under the status bar. */
 @media (display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay) {
-  .install-btn,
   .install-nudge {
     display: none !important;
   }
