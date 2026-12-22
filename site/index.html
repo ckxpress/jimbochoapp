@@ -236,11 +236,6 @@
             <a class="btn ghost" href="#/shelf" id="shelf-link">我的書架 <span class="badge" id="shelf-count" hidden>0</span></a>
             <a class="btn ghost" href="#/scan">拍照加書</a>
             <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
-            <!-- A real path, not a hash route: /browse/ is the generated index
-                 of the scope pages, outside the app. The footer link below is
-                 what a crawler needs; this is what a reader needs, since the
-                 footer sits past the whole results grid. -->
-            <a class="btn ghost" href="/browse/">瀏覽</a>
             <button class="btn icon" id="theme-toggle" type="button" title="切換主題" aria-label="切換主題">
               <span aria-hidden="true">◐</span>
               <span class="menu-label">切換主題</span>
@@ -265,7 +260,12 @@
         <aside class="sidebar" id="sidebar" aria-label="篩選">
           <div class="sidebar-head">
             <h2>篩選</h2>
-            <button class="linkish" id="clear-filters" type="button">重設</button>
+            <span class="sidebar-reset">（<button class="linkish" id="clear-filters" type="button">重設</button>）</span>
+            <!-- A real path, not a hash route: /browse/ is the generated index
+                 of the scope pages, outside the app. The footer link below is
+                 what a crawler needs; this is what a reader needs, since the
+                 footer sits past the whole results grid. -->
+            <a class="linkish sidebar-browse" href="/browse/">瀏覽</a>
           </div>
           <div id="facets"></div>
         </aside>
