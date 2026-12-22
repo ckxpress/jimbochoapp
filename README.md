@@ -251,7 +251,8 @@ Datasets are declared in [`datasets.json`](datasets.json) and imported by
 ```bash
 npm run import                                   # everything registered
 npm run import -- hkpl-2025                      # one dataset
-npm run import -- --add-hkpl-year 2026           # next year of the HK catalogue
+npm run import -- --add-hkpl-year 2017           # another year of the HK catalogue
+                                                 # (a full import adds each new year itself)
 npm run import -- --file examples/sample-books.csv --id my-shelf --title "My shelf"
 npm run import -- --url https://host/books.json --id x --title "X"
 npm run import -- --list                         # what is registered / imported

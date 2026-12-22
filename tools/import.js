@@ -23,6 +23,7 @@ const path = require('path');
 
 const { download, decode } = require('./lib/fetch');
 const { nclSources } = require('./lib/ncl-months');
+const { newYears } = require('./lib/new-years');
 
 const ROOT = path.join(__dirname, '..');
 const REGISTRY = path.join(ROOT, 'datasets.json');
@@ -100,9 +101,24 @@ async function main() {
     return importDatasets(registry, [dataset.id], args);
   }
 
+  if (!args.positional.length) await registerNewYears(registry);
+
   const ids = args.positional.length ? args.positional : registry.datasets.map((d) => d.id);
   if (!ids.length) throw new Error('No datasets registered. See `node tools/import.js --help`.');
   return importDatasets(registry, ids, args);
+}
+
+/** A full import adds each new year of the two yearly catalogues by itself. */
+async function registerNewYears(registry) {
+  const now = new Date();
+  const added = newYears(registry.datasets, 'hkpl-bro', now).map(hkplYearDataset);
+  for (const year of newYears(registry.datasets, 'ncl-isbn', now)) {
+    added.push(await nclYearDataset(year, registry));
+  }
+  if (!added.length) return;
+  for (const dataset of added) upsertDataset(registry, dataset);
+  writeRegistry(registry);
+  console.log('Registered for the new year: ' + added.map((d) => d.id).join(', '));
 }
 
 async function importDatasets(registry, ids, args) {
@@ -113,6 +129,7 @@ async function importDatasets(registry, ids, args) {
     const dataset = registry.datasets.find((d) => d.id === id);
     if (!dataset) throw new Error('Unknown dataset id "' + id + '". Try --list.');
     const summary = await importDataset(dataset, args);
+    if (!summary) continue;
     const at = manifest.datasets.findIndex((d) => d.id === summary.id);
     if (at === -1) manifest.datasets.push(summary);
     else manifest.datasets[at] = summary;
@@ -210,6 +227,13 @@ async function importDataset(dataset, args) {
       language: source.language || '',
       count: kept.length,
     });
+  }
+
+  // A new year is registered in January, months before its first file. Listing
+  // it with no books would put an empty dataset on the site.
+  if (!sourceSummaries.length) {
+    console.log('  nothing published yet — left out');
+    return null;
   }
 
   records.sort(byTitle);
