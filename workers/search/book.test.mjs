@@ -59,7 +59,7 @@ const get = async (p, method) => {
 };
 const api = async (p) => (await worker.fetch(new Request('https://api.test' + p), env, { waitUntil() {} })).json();
 const number = (id) => db.prepare('SELECT n FROM book_numbers WHERE id = ?').get(id)?.n;
-const at = (p) => 'https://justbooks.store/book/' + p;
+const at = (p) => 'https://justbooks.store' + BookUrl.at(p);
 
 /* ---- one page per book */
 let d = await api('/api/record?key=9786267792230');
@@ -94,7 +94,7 @@ check('search results carry their address', paths['hkpl-2025:1'] === '9789620701
   paths['ncl-holdings:005345438'] === 'b' + before, paths);
 
 /* ---- the page */
-let r = await get('/book/9786267792230');
+let r = await get('/isbn/9786267792230');
 check('a book page', r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('9786267792230') + '" />'), r.status);
 check('title, preview and cover', /<title>徹底的信仰[^<]*— 義守書店<\/title>/.test(r.html) &&
   r.html.includes('property="og:image" content="https://books.google.com/c?a=1&amp;b=2"') &&
@@ -102,6 +102,7 @@ check('title, preview and cover', /<title>徹底的信仰[^<]*— 義守書店<\
 check('the record is in the page', JSON.parse(/id="book-data">([^]*?)<\/script>/.exec(r.html)[1]).path === '9786267792230');
 check('schema.org', JSON.parse(/ld\+json">([^]*?)<\/script>/.exec(r.html)[1]).isbn === '9786267792230');
 for (const [from, to] of [
+  ['9786267792230', '9786267792230'],
   ['978-626-7792-23-0', '9786267792230'],
   ['9786267792230/', '9786267792230'],
   ['ncl-nbinet%3A9786267792230', '9786267792230'],
@@ -109,15 +110,19 @@ for (const [from, to] of [
   ['9620701232', '9789620701238'],
 ]) {
   r = await get('/book/' + from);
-  check(from + ' moves to ' + to, r.status === 301 && r.to === at(to), r);
+  check('/book/' + from + ' moves to ' + to, r.status === 301 && r.to === at(to), r);
 }
+r = await get('/isbn/' + vol2);
+check('a number under /isbn/ moves to /book/', r.status === 301 && r.to === 'https://justbooks.store/book/' + vol2, r);
+r = await get('/isbn/978-626-7792-23-0');
+check('hyphens under /isbn/', r.status === 301 && r.to === 'https://justbooks.store/isbn/9786267792230', r);
 r = await get('/book/b' + number('ncl-nbinet:古文字-2013'));
 check('a hostile title stays text', r.status === 200 && !r.html.includes('<b>"') && r.html.includes('&lt;/script&gt;&lt;b&gt;&quot;$&amp;&quot;'), r.status);
-r = await get('/book/9789999999999');
+r = await get('/isbn/9789999999999');
 check('an unknown book is a 404 that still opens the app', r.status === 404 && r.html.includes('app.js') && r.html.includes('noindex'), r.status);
 r = await get('/book/%E0%A4%A');
 check('a broken address is a 404', r.status === 404, r.status);
-r = await get('/book/9786267792230', 'HEAD');
+r = await get('/isbn/9786267792230', 'HEAD');
 check('HEAD', r.status === 200 && r.html === '', r);
 const down = { DB: { prepare() { throw new Error('D1 is down'); } } };
 let res = await bookPage(new Request(at('9786267792230')), down, shell);

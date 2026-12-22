@@ -52,14 +52,14 @@ git ls-files site/ \
 # writes sitemap.xml, which must be the generated one listing every scope
 # rather than a tracked file naming a single URL.
 #
-# Books are listed in the sitemap only if the Worker in front of /book/* is
+# Books are listed in the sitemap only if the Worker in front of /isbn/* is
 # answering (docs/book-urls.md). Any ISBN in the catalogue will do to ask.
 BOOK_PAGES=0
-code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://justbooks.store/book/9786267792230" || true)
+code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://justbooks.store/isbn/9786267792230" || true)
 if [ "$code" = 200 ]; then
   BOOK_PAGES=1
 else
-  echo "! /book/ pages answer '$code', not 200: leaving books out of the sitemap" >&2
+  echo "! /isbn/ pages answer '$code', not 200: leaving books out of the sitemap" >&2
 fi
 BOOK_PAGES=$BOOK_PAGES node tools/build-pages.js "$DEST"
 
@@ -161,7 +161,7 @@ done
 grep -q "app.js?v=$STAMP" "$DEST/index.html" || { echo "✗ could not version the scripts in index.html" >&2; exit 1; }
 
 # What GitHub Pages serves for a path it has no file for: the app itself, so a
-# /book/ address still opens the book if the Worker is not in front of it.
+# book's address still opens it if the Worker is not in front of it.
 cp "$DEST/index.html" "$DEST/404.html"
 
 n=$(find "$DEST" -type f | wc -l | tr -d ' ')

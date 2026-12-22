@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| a book with an ISBN | `justbooks.store/book/9786267792230` |
+| a book with an ISBN | `justbooks.store/isbn/9786267792230` |
 | a book without one, or a later volume of a set | `justbooks.store/book/b48213` |
 
 The rules are in `site/book-url.js`, shared by the browser, the Worker and the
@@ -35,27 +35,28 @@ number is never reused, and people share these links.
 ## How a page is served
 
 GitHub Pages cannot answer for 430,000 addresses, so the API Worker sits in
-front of `/book/*` (`workers/search/page.js`) and writes the book into the
+front of `/isbn/*` and `/book/*` (`workers/search/page.js`) and writes the book into the
 site's own `index.html`: title, description, cover, canonical link, schema.org
 data and the record. Shared links preview, search engines see one page per
 book, and the app draws it without another request.
 
-This needs a route, set once in the Cloudflare dashboard and kept across
+This needs two routes, set once in the Cloudflare dashboard and kept across
 deploys:
 
 > justbooks.store → Workers Routes → Add route
-> Route `justbooks.store/book/*`, Worker `jimbocho-search`, failure mode
-> "Fail open (proceed)"
+> Routes `justbooks.store/isbn/*` and `justbooks.store/book/*`, Worker
+> `jimbocho-search`
 
-Without it, GitHub Pages answers with `404.html`, which is a copy of the app:
+Without them, GitHub Pages answers with `404.html`, which is a copy of the app:
 the book still opens, but with status 404 and no preview. `publish-dir.sh`
-checks for this and lists books in the sitemap only when the route works, so
-run **Deploy site** once after adding it.
+checks for this and lists books in the sitemap only when the `/isbn/*`
+route works, so run **Deploy site** once after adding it.
 
 ## Other addresses
 
 - `/#/book/<record id>`, the address until Dec 2026, is changed to the new one
   by the app. The server never sees what follows a `#`.
+- `/book/<isbn>`, the address for a few hours on 22 Dec 2026, redirects (301).
 - `/book/<record id>`, an ISBN-10 and an ISBN with hyphens redirect (301).
 
 Test: `npm run test:books`.

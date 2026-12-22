@@ -144,7 +144,7 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsFor(request) });
     }
-    if (url.pathname === '/book' || url.pathname.startsWith('/book/')) return bookPage(request, env);
+    if (/^\/(isbn|book)(\/|$)/.test(url.pathname)) return bookPage(request, env);
     if (url.pathname === '/api/record') {
       try {
         // key: any address a book page can have. id: one record, as the site

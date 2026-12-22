@@ -56,7 +56,7 @@ async function sharing(env, isbns) {
   return out;
 }
 
-/** Adds `path` to each row: what follows /book/ in its address. */
+/** Adds `path` to each row: its key, which BookUrl.at() makes an address. */
 export async function withPaths(env, rows) {
   const shared = await sharing(env, rows.map(BookUrl.isbnOf).filter(Boolean));
   const own = new Map(); // id -> the record that represents its book
@@ -86,12 +86,12 @@ export async function sameBookIds(env, ids) {
 }
 
 /**
- * Everything a book page shows, for whatever /book/<key> was asked: an ISBN,
+ * Everything a book page shows, for whatever key was asked: an ISBN,
  * a number, or a record's id.
  *
  *   row      the book, one record filled in from the others of the same book
  *   doc      its deflated details as hex, or `full` for one a reader added
- *   path     its address; differs from the key when the page has moved
+ *   path     its own key; differs from the key when the page has moved
  *   same     the records combined into it, itself first
  *   siblings other books carrying the same ISBN, each with its path
  *
