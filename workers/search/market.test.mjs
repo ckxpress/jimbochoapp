@@ -236,7 +236,7 @@ r = await call('POST', '/api/requests/' + reqId + '/accept', A);
 check('nothing to accept any more', r.status === 409, r);
 
 r = await call('GET', '/api/requests/' + reqId, B);
-check('buyer sees the seller phone', r.json.request.seller.phone === '+85298765432', r.json.request.seller);
+check('buyer sees the seller phone', r.json.request.seller.phone === '+852-98765432', r.json.request.seller);
 check('buyer never sees the seller email', !JSON.stringify(r.json).includes('a@example.com'));
 r = await call('GET', '/api/requests/' + reqId, A);
 check('seller sees where to send the book', r.json.request.ship_to.code === SF[0].code, r.json.request.ship_to);
@@ -330,6 +330,12 @@ for (const [typed, kept, type] of [
   check('FPS taken and routed: ' + typed, r.status === 200 && r.json.user.payout.fps_id === kept && route.type === type && route.value === kept, r);
 }
 check('an old bare number still routes', fpsRouting('98765432').value === '+852-98765432');
+for (const bad of ['+852-21234567', '1234567', '+13812345678', 'a@b.co']) {
+  r = await call('PATCH', '/api/me', A, { phone: bad });
+  check('not a mobile for the profile: ' + bad, r.status === 400, r);
+}
+r = await call('PATCH', '/api/me', A, { phone: '+852-98765432' });
+check('a new phone alone leaves the FPS as it was', r.json.user.payout.fps_id === 'tai-man@example.com', r);
 r = await call('PATCH', '/api/me', A, { payout_fps: '+13812345678', payout_name: 'CHAN TAI MAN' });
 check('a foreign number needs its code set apart', r.status === 400, r);
 await call('PATCH', '/api/me', A, { payout_fps: '98765432', payout_name: 'CHAN TAI MAN' });

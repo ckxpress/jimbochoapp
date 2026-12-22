@@ -16,7 +16,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Sign in with an email link (no password) | 登入 in the menu → `#/signin` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | `#/add` |
-| List a copy: price (0 = free), condition (needs a phone, and a 收款 FPS for a priced copy) | any book page → 我有這本，上架 |
+| List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，上架 |
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
@@ -95,10 +95,12 @@ When the Worker has Airwallex keys, a priced copy is paid for through
 Jimbocho by FPS. Free copies, and everything when the keys are absent, work
 as before: the two people settle between themselves.
 
-1. Listing a priced copy needs a **收款 FPS** (mobile, email or FPS ID, plus
-   the account name) on 我的帳戶; it is shown only to admins. The country code
-   starts at +852 and can be changed; with +852 the number must be a Hong Kong
-   mobile (8 digits, starting 4-9). An FPS ID goes in with the code cleared.
+1. Listing a priced copy needs a **手機號碼** and an **FPS 戶口名稱** on
+   我的帳戶. The one mobile is for the courier and for FPS; the country code
+   starts at +852 and can be changed, and with +852 the number must be a Hong
+   Kong mobile (8 digits, starting 4-9). Members who saved a different FPS
+   (another number, an email, an FPS ID) when it had its own field are still
+   paid there until they tick 改用上面的手機號碼收款.
    A buyer orders.
    An order not paid within **30 minutes** lapses: it is cancelled and the
    copy freed the next time anyone opens the book page or tries to buy it

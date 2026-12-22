@@ -295,12 +295,14 @@ function field(input, key, current, max) {
   return s;
 }
 
-/* A Hong Kong courier wants a phone number. Stored as typed, digits and a
- * leading +, and not verified: sign-in is email only for now. */
+/* The mobile a courier rings, and by default where the seller is paid by FPS.
+ * Not verified: sign-in is email only for now. */
 function phoneField(input, current) {
   if (!('phone' in input)) return current || '';
-  const s = String(input.phone || '').replace(/[\s\-()]/g, '');
-  if (s && !/^\+?\d{8,15}$/.test(s)) throw new HttpError(400, 'that does not look like a phone number');
+  const raw = String(input.phone || '').trim();
+  if (!raw) return '';
+  const s = mobile(raw);
+  if (!s) throw new HttpError(400, 'the mobile number needs a country code');
   return s;
 }
 
@@ -338,20 +340,28 @@ function payoutFields(input) {
 function fpsProxy(raw) {
   if (!raw) return '';
   if (raw.length <= 120 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) return raw;
-  const s = raw.replace(/[\s()]/g, '');
-  const digits = s.replace(/-/g, '');
+  const digits = raw.replace(/[\s\-()]/g, '');
   // An FPS ID has 7 or 9 digits and no country code.
   if (/^\d{7}$|^\d{9}$/.test(digits)) return digits;
+  const phone = mobile(raw);
+  if (phone) return phone;
+  throw new HttpError(400, 'the FPS ID should be a mobile number, an email or an FPS ID');
+}
+
+/* A mobile as +<country code>-<number>, or '' for something else. */
+function mobile(raw) {
+  const s = raw.replace(/[\s()]/g, '');
+  const digits = s.replace(/-/g, '');
   // +852, or eight digits with no code: a Hong Kong mobile, which starts 4-9.
   if (/^\+?852/.test(s) || /^\d{8}$/.test(digits)) {
     const hk = digits.match(/^(?:\+?852)?([4-9]\d{7})$/);
-    if (!hk) throw new HttpError(400, 'the FPS number is not a valid Hong Kong mobile');
+    if (!hk) throw new HttpError(400, 'that is not a valid Hong Kong mobile');
     return '+852-' + hk[1];
   }
   const abroad = s.match(/^\+([1-9]\d{0,2})-([\d-]+)$/);
   const local = abroad ? abroad[2].replace(/-/g, '') : '';
   if (/^\d{4,14}$/.test(local)) return '+' + abroad[1] + '-' + local;
-  throw new HttpError(400, 'the FPS ID should be a mobile number, an email or an FPS ID');
+  return '';
 }
 
 async function getUser(ctx, uid) {
