@@ -30,8 +30,8 @@ be built on iPadOS — no Node, no sqlite3, and a `VACUUM` over a 496 MB databas
 ### Locally
 
 ```bash
-git clone git@github.com:ckxpress/jimbochoapp.git
-cd jimbochoapp
+git clone git@github.com:ckxpress/justbooks-store.git
+cd justbooks-store
 npm start          # http://localhost:8080
 ```
 
@@ -49,8 +49,8 @@ nothing that runs the site reads them — `tools/publish-dir.sh` strips them fro
 every deploy. A blobless partial clone plus sparse-checkout never fetches them:
 
 ```bash
-git clone --filter=blob:none --no-checkout https://github.com/ckxpress/jimbochoapp.git
-cd jimbochoapp
+git clone --filter=blob:none --no-checkout https://github.com/ckxpress/justbooks-store.git
+cd justbooks-store
 git sparse-checkout set --no-cone '/*' '!/site/data/*.full.*.json'
 git checkout
 ```
