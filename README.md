@@ -222,10 +222,10 @@ Two ways out of that, both working today:
 
 - **匯出 / 匯入 JSON** — a backup the reader controls, which also moves a shelf
   between devices. Importing merges rather than replaces.
-- **分享書架** — until Dec 2026, a link with the shelf packed into the URL
-  fragment (`#/shelf?s=…`). Those links still open, read-only, but the button is
-  now **分享個人主頁** and copies the address of the member's public page,
-  `/@<username>` (docs/usernames.md), which shows the shelf without its prices.
+- **分享書架** — copies the address of the member's public page, `/@<username>`
+  (docs/usernames.md), which shows the shelf without its prices. Until Dec 2026
+  it packed the shelf into the URL fragment (`#/shelf?s=…`); those links still
+  open, read-only.
 
 ### Adding real accounts later
 
