@@ -90,5 +90,22 @@ jobs:
         with:
           path: _site
 
+      # deploy-pages looks the artifact up once, straight away, and gives up if
+      # GitHub does not list it yet: "No artifacts named "github-pages" were
+      # found". That failed three deploys on 22 Dec 2026, each within a second
+      # or two of a good upload. So wait until it is listed.
+      - name: Wait for GitHub to list the artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for try in $(seq 1 30); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+                  --jq '.total_count' || echo 0)
+            [ "$n" -ge 1 ] && { echo "listed on try $try"; exit 0; }
+            sleep 4
+          done
+          echo "GitHub still does not list the artifact after two minutes" >&2
+          exit 1
+
       - id: deployment
         uses: actions/deploy-pages@v5
