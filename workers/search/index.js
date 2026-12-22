@@ -18,7 +18,7 @@
  */
 
 import { handleMarket } from './market.js';
-import { COLUMNS, findBook, withPaths } from './book.js';
+import { COLUMNS, findBook, listNumbers, withPaths } from './book.js';
 import { bookPage } from './page.js';
 
 export { COLUMNS, findBook, withPaths };
@@ -159,6 +159,14 @@ export default {
         return json({ ...(await bookRecord(env, id)), v: VERSION }, 200, {
           'cache-control': 'public, max-age=300',
         });
+      } catch (err) {
+        return json({ error: String(err && err.message || err), v: VERSION }, 500);
+      }
+    }
+    if (url.pathname === '/api/book-numbers') {
+      try {
+        const after = clampInt(url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER);
+        return json(await listNumbers(env, after), 200, { 'cache-control': 'no-store' });
       } catch (err) {
         return json({ error: String(err && err.message || err), v: VERSION }, 500);
       }

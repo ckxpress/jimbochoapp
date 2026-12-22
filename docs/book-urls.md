@@ -55,6 +55,10 @@ the book still opens, but with status 404 and no preview. `publish-dir.sh`
 checks for this and lists books in the sitemap only when the `/isbn/*`
 route works, so run **Deploy site** once after adding it.
 
+The build knows the ISBNs from the files in git and asks the API for the
+numbers (`/api/book-numbers`). If that fails, only the `na` books are left out,
+until the next deploy.
+
 ## Other addresses
 
 - `/#/book/<record id>`, the address until Dec 2026, is changed to the new one
