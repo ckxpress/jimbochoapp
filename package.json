@@ -20,6 +20,7 @@
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js",
     "test:years": "node tools/new-years.test.js",
     "test:ncl": "node tools/ncl-months.test.js",
+    "test:manifest": "node tools/manifest.test.js",
     "test:covers": "node tools/resolve-covers.test.js",
     "scan:accuracy": "node tools/scan-accuracy.js",
     "splash": "node tools/build-splash.js",
