@@ -2178,6 +2178,32 @@ a.tag-link:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+/* Beside the labels, everything that belongs to a text box shares its left and
+   right edges: the chosen 順豐自提點, its search results and the notes. The
+   columns are the form's own, as an em in the smaller notes is shorter. */
+@media (min-width: 601px) {
+  .mk-form:not(.mk-elsewhere),
+  .mk-sf,
+  .mk-payee:not([hidden]) {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .mk-form:not(.mk-elsewhere) > *,
+  .mk-sf > *,
+  .mk-payee > * {
+    grid-column: 1 / -1;
+  }
+  .mk-form:not(.mk-elsewhere) > .mk-faint,
+  .mk-form > .mk-elsewhere,
+  .mk-sf > :not(label),
+  .mk-payee > .mk-faint {
+    grid-column: 2;
+  }
+  .mk-sf p:empty {
+    margin: 0;
+  }
+}
 
 /* FPS payment QR */
 .mk-qr { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line, #ddd); border-radius: 8px; text-align: center; }

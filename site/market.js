@@ -1302,7 +1302,7 @@
         '</select></label>' +
         '<label><span>備註</span><textarea name="note" rows="2" maxlength="1000" placeholder="例如：有筆記、書腰齊全"></textarea></label>' +
         // Asked once, by the first book with a price: free books need no payout.
-        '<div id="mk-payee" hidden><label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名"></label>' +
+        '<div class="mk-payee" id="mk-payee" hidden><label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名"></label>' +
         '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。書款會以 FPS 轉到你的手機號碼' + (me.phone ? ' ' + esc(me.phone) : '') + '。</p></div>' +
         '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書寄到那裏。</p>' +
         '<button class="btn primary" type="submit">上架</button></form>';
