@@ -4,8 +4,8 @@
    a link to a page that does not exist — the worst kind, because it looks
    fine until someone clicks it.
 
-   Not every facet has pages. `source` is which file inside a dataset a record
-   came from, and `availability` and `identifier` are states rather than
+   Not every facet has pages. `dataset` and `source` say which import a record
+   came from, which readers are not shown, and `availability` and `identifier` are states rather than
    subjects; none of them is a thing to land on from a search engine. Nor does
    every value: the generator skips scopes under five books and the values
    that name an absence, so scopePath() returning an address is a claim about
@@ -14,7 +14,6 @@
 var SCOPE_DIR = {
   publisher: 'publisher',
   classification: 'category',
-  dataset: 'dataset',
   year: 'year',
   language: 'language',
 };

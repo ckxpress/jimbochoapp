@@ -66,7 +66,7 @@
 
   /* Whether records that are indistinguishable on screen share a card — see
      site/dedupe.js for what counts as indistinguishable. On by default,
-     because the duplication is an artefact of holding the datasets apart and
+     because the duplication is an artefact of how the catalogue is stored and
      not something a reader asked to see. Off is a real answer, so it is a
      setting on 資料說明 rather than a constant: a reader checking what the
      catalogue actually holds wants every record, one card each. */
@@ -101,10 +101,13 @@
 
   /* ---------------- facet definitions ---------------- */
 
-  // Sidebar order: who published it, when, from which release, what kind of
-  // book — then 語言.
+  // Sidebar order: who published it, when, what kind of book — then 語言.
   //
-  // 語言 sits fifth and starts collapsed although 中文 is ticked by default,
+  // Which import a record came from (`dataset` and `source` in the data) is
+  // deliberately not here: readers see one catalogue. Addresses that still
+  // carry those filters open without them.
+  //
+  // 語言 sits fourth and starts collapsed although 中文 is ticked by default,
   // which is unusual: a facet with a selection normally opens so the reader
   // can see what is narrowing their results. Here that selection is the
   // catalogue's resting state rather than a choice anyone made, and putting
@@ -113,10 +116,8 @@
   var FACETS = [
     { key: 'publisher', label: '出版者', get: function (r) { return r.publisher; }, search: true, limit: 8, open: true, sort: 'stroke' },
     { key: 'year', label: '出版年份', get: function (r) { return r.year ? String(r.year) : ''; }, limit: 10, sort: 'key-desc', open: true },
-    { key: 'source', label: '發佈期間', get: function (r) { return r._ds + '#' + (r.src || 0); }, name: sourceName, limit: 10 },
     { key: 'classification', label: '類別', get: function (r) { return r.classification; }, search: true, limit: 10 },
     { key: 'language', label: '語言', get: function (r) { return r.language; }, name: languageName, collapsed: true },
-    { key: 'dataset', label: '資料集', get: function (r) { return r._ds; }, name: datasetName, hideIfSingle: true },
     {
       key: 'availability',
       label: '發售狀況',
@@ -217,8 +218,7 @@
         Shelf.load();
       })
       .then(function () {
-        el.brandSub.textContent =
-          fmt(totalBooks) + ' 筆書目 · ' + manifest.datasets.length + ' 個資料集';
+        el.brandSub.textContent = fmt(totalBooks) + ' 筆書目';
         route();
         endSplash();
       })
@@ -1532,7 +1532,7 @@
       } else if (!where.params.length) {
         counting = Promise.resolve([{ n: totalBooks }]); // unfiltered: already known
       } else if (countScope) {
-        // One language, one dataset or one year — the views a reader lands on
+        // One language or one year — the views a reader lands on
         // or clicks first. COUNT(*) there walks every index entry in the slice,
         // which grows with the catalogue, and the count is the scope facet's
         // own tally in the unnarrowed scope, already worked out at build time.
@@ -1815,7 +1815,7 @@
 
   // The facets the builder precomputes a scope for. Their values select large
   // slices, so counting one live means reading every matching row.
-  var SCOPE_FACETS = ['language', 'dataset', 'year', 'source', 'availability', 'identifier'];
+  var SCOPE_FACETS = ['language', 'year', 'availability', 'identifier'];
 
   /**
    * Facets the builder scopes only above a size, because they have too many
@@ -2080,12 +2080,6 @@
     rec.language = r.language;
     rec.ref = r.ref;
     rec.cover = r.cover ? { url: r.cover } : null;
-
-    // `src` indexes the dataset's own list of source files, which the manifest
-    // already carries; the record used to spell the label and URL out again
-    // for every book published from that file.
-    var ds = datasetById(r.dataset);
-    rec.source = ds && ds.sources ? ds.sources[Number(r.src || 0)] : null;
 
     if (!rec.authors) {
       rec.authors = r.authors
@@ -2520,20 +2514,9 @@
       body.insertBefore(group.note, body.querySelector('.own-inline'));
     }
 
-    // Which datasets the folded records came from. This is the provenance the
-    // fold would otherwise hide, so it is the tooltip, and the book page lists
-    // every one of them with a link.
-    var names = [];
-    group.members.forEach(function (row) {
-      var name = datasetName(row._ds);
-      if (names.indexOf(name) === -1) names.push(name);
-    });
-
     group.note.textContent = '另有 ' + extra + ' 筆相同書目';
     group.note.title =
-      names.length > 1
-        ? '同一本書在 ' + names.join('、') + ' 各有紀錄，書名、副題、ISBN 及出版年份完全相同。按下可見全部紀錄。'
-        : names[0] + ' 有 ' + group.members.length + ' 筆完全相同的紀錄。按下可見全部紀錄。';
+      '這本書共有 ' + group.members.length + ' 筆紀錄，書名、副題、ISBN 及出版年份完全相同，合併顯示。';
   }
 
   /* Keeps filling while the end of the list is in reach: an observer only
@@ -2907,7 +2890,6 @@
       active += selected.size;
 
       if (!options.length) return;
-      if (facet.hideIfSingle && options.length < 2 && !selected.size) return;
 
       var details = document.createElement('details');
       details.className = 'facet';
@@ -3481,9 +3463,10 @@
   /**
    * What else is known under this book's ISBN, in two lists.
    *
-   * The records combined into this page: one book is often catalogued by
-   * several sources, under titles that do not quite match, and naming them
-   * says where the page comes from. They have no address of their own.
+   * The records combined into this page, where they are not all alike: one
+   * book is often catalogued more than once, under titles that do not quite
+   * match, and a reader may know it by another of them. They have no address
+   * of their own.
    *
    * And the other books with the same ISBN, which do: every volume of
    * Halsbury's Laws of Hong Kong carries the set's one number. Which is
@@ -3494,17 +3477,18 @@
     if (!host) return;
     var out = [];
 
+    function metaOf(row) {
+      return [row.publisher, row.year ? String(row.year) : ''].filter(Boolean).join(' · ');
+    }
+
     function list(rows, linked) {
       out.push('<ul class="siblings">');
       rows.slice(0, 50).forEach(function (row) {
-        var meta = [datasetName(row._ds), row.publisher, row.year ? String(row.year) : '']
-          .filter(Boolean)
-          .join(' · ');
         var title = escapeHtml(displayTitle(row) || '無題');
         out.push(
           '<li>' + (linked ? '<a href="' + escapeAttr(BookUrl.href(row)) + '">' + title + '</a>' : title) +
             (row.subtitle ? ' <span class="siblings-sub">' + escapeHtml(row.subtitle) + '</span>' : '') +
-            '<span class="siblings-meta">' + escapeHtml(meta) + '</span></li>'
+            '<span class="siblings-meta">' + escapeHtml(metaOf(row)) + '</span></li>'
         );
       });
       out.push('</ul>');
@@ -3516,10 +3500,17 @@
       out.push('<p class="section-note">套書各冊往往共用一個 ISBN，每冊各有一頁。</p>');
       list(found.siblings, true);
     }
-    if (found.same.length > 1) {
-      out.push('<h2 class="section-title">本頁合併的紀錄</h2>');
-      out.push('<p class="section-note">同一本書在不同資料集各有紀錄，書名的著錄方式或有不同。本頁以第一筆為主，並以其他紀錄補充欠缺的資料。</p>');
-      list(found.same, false);
+    // Records that would read the same line for line are listed once.
+    var seen = {};
+    var forms = found.same.filter(function (row) {
+      var line = [displayTitle(row), row.subtitle || '', metaOf(row)].join('\n');
+      if (seen[line]) return false;
+      return (seen[line] = true);
+    });
+    if (forms.length > 1) {
+      out.push('<h2 class="section-title">其他著錄方式</h2>');
+      out.push('<p class="section-note">同一本書的紀錄，書名或出版資料的寫法或有不同。本頁以第一筆為主，並以其他紀錄補充欠缺的資料。</p>');
+      list(forms, false);
     }
     host.innerHTML = out.join('');
   }
@@ -3545,7 +3536,6 @@
   }
 
   function detailHtml(book, row) {
-    var ds = datasetById(book.dataset || row._ds) || {};
     var authors = (book.authors || []).map(function (a) {
       var name = a.display || a.name;
       return metaLinkHtml(name, authorHref(a), '搜尋著者：' + name);
@@ -3566,7 +3556,7 @@
         '<p class="lede">' +
           escapeHtml(book.description.text) +
           (book.description.source === 'derived'
-            ? '<span class="derived" title="由目錄各欄位組成——原始資料集沒有內容簡介">推算</span>'
+            ? '<span class="derived" title="由目錄各欄位組成——原始紀錄沒有內容簡介">推算</span>'
             : '') +
           '</p>'
       );
@@ -3634,7 +3624,7 @@
         '版權',
         escapeHtml(book.copyright.statement) +
           (book.copyright.source === 'derived'
-            ? '<span class="derived" title="出版者及出版年份；原始資料集沒有版權欄位">derived</span>'
+            ? '<span class="derived" title="出版者及出版年份；原始紀錄沒有版權欄位">derived</span>'
             : ''),
         true
       );
@@ -3674,6 +3664,7 @@
       true
     );
     row2(out, '附註', book.notes);
+    row2(out, '參考編號', book.ref);
     if (book.price) {
       var price =
         typeof book.price.amount === 'number'
@@ -3684,20 +3675,6 @@
     if (book.extra) {
       Object.keys(book.extra).forEach(function (key) { row2(out, titleCase(key), book.extra[key]); });
     }
-    out.push('</tbody></table>');
-
-    /* --- provenance --- */
-    out.push('<h2 class="section-title">紀錄來源</h2>');
-    out.push('<table class="meta-table"><tbody>');
-    row2(out, '資料集', '<a href="#/about">' + escapeHtml(ds.title || book.dataset || '') + '</a>', true);
-    row2(out, '參考編號', book.ref);
-    row2(out, '順序編號', book.serial);
-    if (book.source) {
-      row2(out, '發佈期間', book.source.label || book.source.quarter || book.source.period);
-      if (book.source.url) row2(out, '來源檔案', '<a href="' + escapeAttr(book.source.url) + '" rel="noreferrer">' + escapeHtml(fileName(book.source.url)) + '</a>', true);
-      if (book.source.file) row2(out, 'Source file', '<code>' + escapeHtml(book.source.file) + '</code>', true);
-    }
-    row2(out, '紀錄編號', '<code>' + escapeHtml(book.id) + '</code>', true);
     out.push('</tbody></table>');
 
     /* --- other records of the same book, filled in by renderSiblings() --- */
@@ -4010,7 +3987,7 @@
     }
     if (!strip.candidates.length) {
       host.innerHTML = '<p class="scan-hint">目錄裡找不到。再試別的幾個字，' +
-        '或者這本書不在現有資料集裡。</p>';
+        '或者目錄還沒有收錄這本書。</p>';
       return;
     }
 
@@ -4489,7 +4466,7 @@
     grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
     ensureSource().then(function () { return source.byIds(ids); }).then(function (rows) {
       if (!rows.length) {
-        grid.outerHTML = '<p class="shelf-empty">找不到這些書刊，可能來自尚未載入的資料集。</p>';
+        grid.outerHTML = '<p class="shelf-empty">目錄裡找不到這些書刊。</p>';
         return;
       }
       var frag = document.createDocumentFragment();
@@ -4635,7 +4612,7 @@
       // the live site.
       '<p><strong>義守書店</strong>（justbooks.store）是一個靜態書刊資料目錄，收錄 ' +
         fmt(manifest.totalBooks || rows.length) +
-        ' 項書刊，全部瀏覽與搜尋均在瀏覽器內完成。資料由一個小型 Node 程式從公開資料集匯入。</p>'
+        ' 項書刊，全部瀏覽與搜尋均在瀏覽器內完成。資料來自香港及臺灣的公開書目。</p>'
     );
 
     if (dbFallbackReason) {
@@ -4661,42 +4638,7 @@
         '以及 Service Worker 的快取名稱。回報問題時請一併附上。</p>'
     );
 
-    out.push('<h2>資料集</h2>');
-    manifest.datasets.forEach(function (ds) {
-      out.push('<div class="dscard">');
-      out.push('<h3>' + escapeHtml(ds.title) + '</h3>');
-      if (ds.description) out.push('<p>' + escapeHtml(ds.description) + '</p>');
-      out.push('<ul class="stats">');
-      out.push('<li><strong>' + fmt(ds.count) + '</strong>項書刊</li>');
-      if (ds.stats) {
-        out.push('<li><strong>' + fmt(ds.stats.withIsbn) + '</strong>設有 ISBN</li>');
-        out.push('<li><strong>' + fmt(ds.stats.publishers) + '</strong>個出版者</li>');
-        out.push('<li><strong>' + fmt(ds.stats.classifications) + '</strong>個類別</li>');
-        if (ds.stats.yearRange) out.push('<li><strong>' + ds.stats.yearRange[0] + '–' + ds.stats.yearRange[1] + '</strong>出版年份跨度</li>');
-      }
-      out.push('</ul>');
-      out.push('<p style="margin-top:14px">');
-      if (ds.provider) out.push('資料提供：' + escapeHtml(ds.provider) + '<br>');
-      if (ds.homepage) out.push('<a href="' + escapeAttr(ds.homepage) + '" rel="noreferrer">資料集首頁</a> · ');
-      if (ds.dataDictionary) out.push('<a href="' + escapeAttr(ds.dataDictionary) + '" rel="noreferrer">資料字典</a> · ');
-      if (ds.licenseUrl) out.push('<a href="' + escapeAttr(ds.licenseUrl) + '" rel="noreferrer">' + escapeHtml(ds.license || '使用條款') + '</a>');
-      else if (ds.license) out.push(escapeHtml(ds.license));
-      out.push('</p>');
-      out.push('<p style="font-size:12.5px">匯入日期 ' + escapeHtml(String(ds.importedAt || '').slice(0, 10)) + ' · ' + ds.sources.length + ' 個來源檔案 · 轉換器 <code>' + escapeHtml(ds.adapter) + '</code></p>');
-      out.push('</div>');
-    });
-
-    out.push('<h2>加入其他資料集</h2>');
-    out.push('<p>資料集在 <code>datasets.json</code> 中宣告，並以下列指令匯入：</p>');
-    out.push(
-      '<pre>npm run import                        # 匯入全部已登記資料集\n' +
-        'npm run import -- --add-hkpl-year 2026  # 下一年香港目錄\n' +
-        'npm run import -- --file books.csv --id my-shelf --title "My shelf"\n' +
-        'npm run import -- --url https://host/books.json --id x --title "X"</pre>'
-    );
-    out.push(
-      '<p>CSV 與 JSON 來源會按欄位名稱自動對應（書名、著者、出版者、ISBN、簡介、封面…），因此大部分匯出檔無需設定即可匯入。每次匯入會在 <code>site/data/</code> 寫入精簡的瀏覽分片及完整紀錄分片，並更新 manifest。</p>'
-    );
+    out.push(creditsHtml());
 
     out.push('<h2>資料如何整理</h2>');
     out.push(
@@ -4711,13 +4653,12 @@
     // rebuild cannot leave this paragraph quoting last month's catalogue.
     var dup = manifest.duplicates;
     out.push(
-      '<p style="margin-top:8px">本目錄把各資料集並列保存而不作合併：一本書向書號中心登記、由國家圖書館編目、再由大學圖書館收藏，三筆紀錄都是真的，而刪去任何一筆都會失去一個來源。' +
-        '代價是同一本書會出現多次' +
+      '<p style="margin-top:8px">同一本書在目錄中可能有多於一筆紀錄' +
         (dup && dup.records
-          ? '——全目錄 ' + fmt(manifest.totalBooks || 0) + ' 筆紀錄中，有 ' + fmt(dup.records) +
+          ? '：全目錄 ' + fmt(manifest.totalBooks || 0) + ' 筆紀錄中，有 ' + fmt(dup.records) +
             ' 筆的 ISBN、書名、副題及出版年份完全相同，分屬 ' + fmt(dup.books) + ' 本書'
           : '') +
-        '。瀏覽時這些紀錄共用一張卡片，卡片上註明「另有 N 筆相同書目」，書頁則列出全部紀錄。</p>'
+        '。瀏覽時這些紀錄共用一張卡片，卡片上註明「另有 N 筆相同書目」。</p>'
     );
     out.push(
       '<p>只在四項全部相同時才合併。套書各冊共用一個 ISBN（《民間私藏臺灣宗教資料彙編》34 冊同一書號，冊次寫在副題），' +
@@ -4727,7 +4668,7 @@
 
     out.push('<h2>封面圖片</h2>');
     out.push(
-      '<p>原始資料集並不包含封面。封面已於製作資料時逐一以 ISBN 向 Google Books 查證' +
+      '<p>原始紀錄並不包含封面。封面已於製作資料時逐一以 ISBN 向 Google Books 查證' +
         (manifest.coversFound ? '，當中 ' + fmt(manifest.coversFound) + ' 項找到封面' : '') +
         '，其餘自動生成，瀏覽時不會再逐本查詢。香港出版的書刊大多未被掃描收錄：本目錄以上市公司年報、教科書及政府刊物為主，Open Library 幾乎沒有香港 ISBN，而有收錄的網上書店則拒絕程式存取。</p>'
     );
@@ -4750,17 +4691,58 @@
     document.title = '資料說明 — 義守書店';
   }
 
+  /**
+   * Who the catalogue's data comes from.
+   *
+   * Not optional, and not the place to economise: DATA.GOV.HK's terms ask for
+   * the source to be identified, its ownership acknowledged and the
+   * government, the organisation and DATA.GOV.HK attributed, and Taiwan's
+   * Open Government Data License counts as never granted where the statement
+   * in its appendix is missing. Open Library's records are ODC-BY.
+   */
+  function creditsHtml() {
+    // The years held, from the manifest, so a new one is credited on arrival.
+    function years(prefix) {
+      var held = manifest.datasets
+        .map(function (d) { return (new RegExp('^' + prefix + '-(\\d{4})$').exec(d.id) || [])[1]; })
+        .filter(Boolean)
+        .sort();
+      if (!held.length) return '';
+      return held[0] === held[held.length - 1] ? held[0] : held[0] + '–' + held[held.length - 1];
+    }
+    function a(url, text) {
+      return '<a href="' + url + '" rel="noreferrer">' + text + '</a>';
+    }
+    return (
+      '<h2>資料來源</h2>' +
+      '<ul class="credits">' +
+      '<li><strong>香港</strong>：康樂及文化事務署書刊註冊組（香港公共圖書館）' + years('hkpl') +
+        ' 年「香港印刷書刊目錄」，經' + a('https://data.gov.hk/en-data/dataset/hk-lcsd-lib-lib-bro', '「資料一線通」DATA.GOV.HK') +
+        ' 發佈。資料的知識產權屬香港特別行政區政府及有關機構所有，按' +
+        a('https://data.gov.hk/en/terms-and-conditions', '使用條款') + '使用。</li>' +
+      '<li><strong>臺灣</strong>：國家圖書館國際標準書號中心 ' + years('ncl') +
+        ' 年' + a('https://data.gov.tw/dataset/6730', '「臺灣出版新書預告書訊」') +
+        '。此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，' +
+        '使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：' +
+        a('https://data.gov.tw/license', 'https://data.gov.tw/license') + '</li>' +
+      '<li>國家圖書館館藏書目資訊，及全國圖書書目資訊網（NBINet）圖書聯合目錄。</li>' +
+      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄，' +
+        a('https://openlibrary.org/developers/licensing', '授權說明') + '。</li>' +
+      '<li>' + a('https://3ook.com/', '3ook.com') + '、' +
+        a('https://kubrick.com.hk/kubrick-publication.html', 'Kubrick') + ' 及' +
+        a('https://www.btproduct.com/', '突破出版社') + '的書目。</li>' +
+      '</ul>'
+    );
+  }
+
   /* ---------------- helpers ---------------- */
 
   function updateChrome() {
-    var names = manifest.datasets.map(function (d) { return d.shortTitle || d.title; }).join(', ');
     el.footer.innerHTML =
-      escapeHtml(names) +
-      ' · ' +
       fmt(manifest.totalBooks || 0) +
       ' 項紀錄 · 製作於 ' +
       escapeHtml(String(manifest.generatedAt || '').slice(0, 10)) +
-      ' · <a href="#/about">資料說明及新增資料集方法</a>' +
+      ' · <a href="#/about">資料說明及來源</a>' +
       '<span class="build" id="build-id"></span>';
 
     renderBuildId();
@@ -4842,18 +4824,6 @@
   function datasetById(id) {
     return manifest.datasets.filter(function (d) { return d.id === id; })[0] ||
       (window.Market && id === Market.COMMUNITY_DATASET.id ? Market.COMMUNITY_DATASET : undefined);
-  }
-
-  function datasetName(id) {
-    var ds = datasetById(id);
-    return ds ? ds.shortTitle || ds.title : id;
-  }
-
-  function sourceName(value) {
-    var parts = String(value).split('#');
-    var ds = datasetById(parts[0]);
-    var source = ds && ds.sources ? ds.sources[Number(parts[1])] : null;
-    return source ? source.label || source.quarter || parts[1] : value;
   }
 
   // The Hong Kong catalogue is Chinese and English only; the Taiwan feed adds
@@ -4944,9 +4914,6 @@
     return Number(n || 0).toLocaleString('en-US');
   }
 
-  function fileName(url) {
-    return String(url).split('/').pop();
-  }
 
   function titleCase(text) {
     return String(text).charAt(0).toUpperCase() + String(text).slice(1);

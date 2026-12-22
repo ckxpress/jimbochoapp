@@ -37,14 +37,13 @@ const ORIGIN = 'https://justbooks.store';
 
 /* Which facets earn a page.
  *
- * `source` is which file inside a dataset a record came from — plumbing, of
+ * `dataset` and `source` are which import a record came from — plumbing, of
  * interest to nobody searching for a book. `availability` and `identifier`
  * are states, not subjects. Publishing those would be ~160 pages competing
  * with the ones that matter for the same crawl budget. */
 const FACETS = {
   publisher: { dir: SCOPE_DIR.publisher, label: '出版者', en: 'publisher' },
   classification: { dir: SCOPE_DIR.classification, label: '類別', en: 'category' },
-  dataset: { dir: SCOPE_DIR.dataset, label: '資料集', en: 'dataset' },
   year: { dir: SCOPE_DIR.year, label: '出版年份', en: 'year' },
   language: { dir: SCOPE_DIR.language, label: '語言', en: 'language' },
 };
@@ -56,8 +55,7 @@ for (const [facet, spec] of Object.entries(FACETS)) {
 
 /* A scope with four books in it is a page with nothing to say, and a few
  * hundred of those is how a site teaches a crawler that its pages are not
- * worth fetching. Datasets are exempt: each is a source worth describing
- * whatever its size. */
+ * worth fetching. */
 const MIN_BOOKS = 5;
 
 /* Values that name the absence of a value. A page titled "[出版者不詳]"
@@ -166,7 +164,7 @@ function scopeList(manifest) {
 
     const data = readPage(manifest, file);
     if (!data) continue;
-    if (facet !== 'dataset' && data.total < MIN_BOOKS) continue;
+    if (data.total < MIN_BOOKS) continue;
 
     let dir = spec.dir + '/' + scopeSlug(value);
     if (seen.has(dir)) {
@@ -196,12 +194,8 @@ function readPage(manifest, file) {
 
 /* --------------------------------------------------------------- display */
 
-function displayName(scope, datasets) {
+function displayName(scope) {
   if (scope.facet === 'language') return LANGUAGES[scope.value] || scope.value;
-  if (scope.facet === 'dataset') {
-    const d = datasets.find((x) => x.id === scope.value);
-    return d ? (d.shortTitle || d.title) : scope.value;
-  }
   if (scope.facet === 'year') return scope.value + ' 年';
   return scope.value;
 }
@@ -257,6 +251,18 @@ function bookItem(row) {
     '</a>' +
     (meta ? '<span class="m">' + esc(meta) + '</span>' : '') +
     '</li>';
+}
+
+/* /dataset/<id>/ was a page per import until 22 Dec 2026, listed in the
+ * sitemap. A static host cannot redirect, so each address sends its visitor
+ * to the index of the pages that remain. */
+function movedPage() {
+  return '<!doctype html>\n<html lang="zh-Hant-HK">\n<head>\n' +
+    '<meta charset="utf-8">\n' +
+    '<title>義守書店 justbooks.store</title>\n' +
+    '<meta http-equiv="refresh" content="0; url=/browse/">\n' +
+    '<link rel="canonical" href="' + ORIGIN + '/browse/">\n' +
+    '</head>\n<body><p><a href="/browse/">瀏覽全部分類</a></p></body>\n</html>\n';
 }
 
 /* schema.org, so a result can carry the count and the publisher rather than
@@ -351,7 +357,7 @@ function indexPage(groups) {
       '\n</ul></section>';
   }).join('\n');
 
-  const desc = '義守書店的 ' + total + ' 個書刊分類：按出版者、類別、資料集、出版年份及語言瀏覽香港及臺灣書目。';
+  const desc = '義守書店的 ' + total + ' 個書刊分類：按出版者、類別、出版年份及語言瀏覽香港及臺灣書目。';
   return '<!doctype html>\n<html lang="zh-Hant-HK">\n<head>\n' +
     '<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
@@ -407,8 +413,6 @@ footer{max-width:1100px;margin:40px auto 0;padding:16px;border-top:1px solid var
 
 async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'site', 'data', 'manifest.json'), 'utf8'));
-  const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'datasets.json'), 'utf8'));
-  const datasets = registry.datasets || registry;
 
   if (!manifest.pages || !manifest.pages.scopes) {
     throw new Error('manifest has no pages.scopes — run npm run build:db first');
@@ -419,7 +423,7 @@ async function main() {
 
   const scopes = scopeList(manifest);
   for (const s of scopes) for (const row of s.rows) if (volumes.has(row.id)) row.vol = 1;
-  for (const s of scopes) s.name = displayName(s, datasets);
+  for (const s of scopes) s.name = displayName(s);
 
   const groups = {};
   for (const s of scopes) (groups[s.facet] = groups[s.facet] || []).push(s);
@@ -447,6 +451,11 @@ async function main() {
   }
 
   fs.writeFileSync(path.join(DEST, 'browse', 'index.html'), indexPage(groups));
+  for (const ds of manifest.datasets) {
+    const dir = path.join(DEST, 'dataset', scopeSlug(ds.id));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), movedPage());
+  }
   written++;
 
   const urls = [ORIGIN + '/', ORIGIN + '/browse/']
