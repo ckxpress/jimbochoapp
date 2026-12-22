@@ -13,6 +13,18 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png" />
     <link rel="manifest" href="site.webmanifest" />
+    <script>
+      // Android draws its own launch screen, the icon in the middle, before any
+      // page can. Chrome on Android picks the launcher icon and that screen's
+      // icon separately, by size, so this manifest offers the logo at 332 px
+      // for the launcher and a blank square in the background colour at 512 px
+      // for the launch screen. Other browsers might use the blank one as the
+      // app icon, so they keep the ordinary manifest.
+      if (/Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) &&
+          !/SamsungBrowser|EdgA|OPR\//.test(navigator.userAgent)) {
+        document.querySelector('link[rel="manifest"]').href = 'site-android.webmanifest';
+      }
+    </script>
 
     <!-- Installed-app behaviour. The theme colour tracks the top bar rather
          than the brand terracotta, so the status bar blends into the page
@@ -28,7 +40,7 @@
 
     <!-- Loading screen of the installed app, in three layers:
          1. Android paints its own from the manifest: icon on background_color.
-            A site cannot draw on that one.
+            site-android.webmanifest makes that icon blank, so it is plain dark.
          2. iOS shows the matching image below, picked by exact screen size and
             saved when the app is added to the home screen.
          3. #splash in the body takes over from either as soon as the page can
