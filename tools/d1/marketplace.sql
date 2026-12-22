@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT,
   district TEXT,             -- no longer used: see sf_points
   bio TEXT,
-  phone TEXT,                -- for the courier; shown only to the other side
+  phone TEXT,                -- for the courier and FPS; a buyer's is shown to the seller
                              -- of an accepted request. Not verified.
   role TEXT NOT NULL DEFAULT 'user',      -- 'user' | 'admin'
   status TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'suspended'

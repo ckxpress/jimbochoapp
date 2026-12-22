@@ -969,9 +969,9 @@ async function moveRequest(ctx, id, action) {
 }
 
 /**
- * One request with its messages. The other side's phone number appears only
- * once the request is accepted, and only to the two people in it: the buyer
- * and the seller each fill in a courier form with it. The buyer's 順豐自提點
+ * One request with its messages. The buyer's mobile appears to the seller
+ * once the request is accepted, for the courier form. The seller's, which is
+ * also where they are paid, is never sent to the buyer. The buyer's 順豐自提點
  * is shown to the seller only while the order is open, which is when the
  * parcel has to be addressed.
  */
@@ -990,15 +990,18 @@ async function getRequest(ctx, id) {
   const shared = ['accepted', 'posted', 'received'].includes(r.status);
   const open = ['accepted', 'posted'].includes(r.status);
   const shipTo = open && (r.seller_uid === user.uid || r.buyer_uid === user.uid) ? await sfPointOf(env, r.buyer_uid) : undefined;
-  const side = (u) => ({ ...publicUser(u), phone: shared && u && u.uid !== user.uid ? u.phone || '' : undefined });
+  const isParty = r.buyer_uid === user.uid || r.seller_uid === user.uid;
+  const buyerPhone = shared && buyer && r.buyer_uid !== user.uid ? buyer.phone || '' : undefined;
+  // An admin settling a dispute may need to reach either.
+  const sellerPhone = shared && seller && !isParty ? seller.phone || '' : undefined;
   return {
     request: {
       ...r,
       role: r.buyer_uid === user.uid ? 'buyer' : r.seller_uid === user.uid ? 'seller' : 'admin',
       copy: copy ? publicCopy(copy) : null,
       book,
-      buyer: side(buyer),
-      seller: side(seller),
+      buyer: { ...publicUser(buyer), phone: buyerPhone },
+      seller: { ...publicUser(seller), phone: sellerPhone },
       ship_to: shipTo,
       messages: msgs.results || [],
       payment: publicPayment(payment, r.buyer_uid === user.uid ? 'buyer' : 'seller'),
