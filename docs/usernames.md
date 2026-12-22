@@ -12,7 +12,8 @@ A member's public page is `justbooks.store/@<username>`. The design is
 - The display name is separate, need not be unique, and can change any time. It
   starts as a Hong Kong place and something from nature, such as 旺角的極光
   (`workers/search/display-name.js`). Until 23 Dec 2026 it started as the first
-  part of the email address; members from then keep the name they had.
+  part of the email address; `tools/d1/rename-email-names.mjs` gives members who
+  never changed that a random one, once.
 - A picture is optional. The browser crops it to a 256 px square JPEG, so the
   original, and any location in it, is never uploaded.
 

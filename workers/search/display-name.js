@@ -6,7 +6,7 @@
  * src/constant/displayName.ts). It adds Taiwan places; this shop is in Hong
  * Kong only. Two members may get the same name: the username tells them apart.
  */
-const PLACES = [
+export const PLACES = [
   '中環', '金鐘', '灣仔', '銅鑼灣', '天后', '炮台山', '北角', '鰂魚涌', '太古',
   '西灣河', '筲箕灣', '柴灣', '杏花邨', '小西灣', '西環', '堅尼地', '石塘咀', '西營盤',
   '上環', '半山', '太平山', '山頂', '寶馬山', '薄扶林', '數碼港', '瀑布灣', '雞籠灣',
@@ -32,7 +32,7 @@ const PLACES = [
   '東灣', '萬宜',
 ];
 
-const NATURE = [
+export const NATURE = [
   '獅子', '大象', '長頸鹿', '企鵝', '大熊貓', '藍鯨', '獵豹', '北極熊', '袋鼠',
   '海豚', '斑馬', '樹懶', '老鷹', '野狼', '駱駝', '狐狸', '變色龍', '海龜', '犀牛',
   '黑猩猩', '浣熊', '刺猬', '水獺', '鴨嘴獸', '穿山甲', '禿鷹', '貓頭鷹', '啄木鳥',

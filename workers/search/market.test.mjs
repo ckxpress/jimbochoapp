@@ -781,6 +781,39 @@ env.OPEN_SIGNUP = '';
   check('a suspended member has no page', r.status === 404, r);
 }
 
+/* ------------------------------------------------ names made from emails */
+{
+  const { execFileSync } = await import('node:child_process');
+  const run = () => db.exec(execFileSync(process.execPath,
+    ['--no-warnings', path.join(root, 'tools', 'd1', 'rename-email-names.mjs')], { encoding: 'utf8' }));
+  const add = (uid, email, name) => db.prepare(
+    "INSERT INTO users (uid, email, name, created_at, updated_at) VALUES (?, ?, ?, '2026-12-20', '2026-12-20')").run(uid, email, name);
+  const update = (uid, before, after) => db.prepare(
+    "INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, 'user.update', ?, ?, ?, '2026-12-21')")
+    .run(uid, 'user:' + uid, JSON.stringify({ name: before }), JSON.stringify({ name: after }));
+  const nameOf = (uid) => db.prepare('SELECT name FROM users WHERE uid = ?').get(uid).name;
+  const random = /^[\u4e00-\u9fff]+的[\u4e00-\u9fff]+$/;
+  add('e-1', 'chan.taiman@example.com', 'chan.taiman');
+  add('e-2', 'x'.repeat(50) + '@example.com', 'x'.repeat(40));
+  add('e-3', 'wong@example.com', '黃小姐');
+  add('e-4', 'lee@example.com', 'lee');
+  update('e-4', '李', 'lee');
+  add('e-5', 'ho@example.com', 'ho');
+  update('e-5', 'ho', 'ho'); // saved a phone number, not a name
+  const names = db.prepare("SELECT uid, name FROM users WHERE uid NOT LIKE 'e-%'").all();
+  run();
+  check('a name from an email is replaced', ['e-1', 'e-2', 'e-5'].every((u) => random.test(nameOf(u))), ['e-1', 'e-2', 'e-5'].map(nameOf));
+  check('a chosen one stays', nameOf('e-3') === '黃小姐' && nameOf('e-4') === 'lee', [nameOf('e-3'), nameOf('e-4')]);
+  check('nobody else is touched', names.every((n) => nameOf(n.uid) === n.name));
+  const given = nameOf('e-1');
+  run();
+  check('and only once', nameOf('e-1') === given, [given, nameOf('e-1')]);
+  update('e-1', given, 'chan.taiman');
+  db.exec("UPDATE users SET name = 'chan.taiman' WHERE uid = 'e-1'");
+  run();
+  check('someone may choose their old name again', nameOf('e-1') === 'chan.taiman', nameOf('e-1'));
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 
