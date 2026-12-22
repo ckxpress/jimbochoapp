@@ -324,16 +324,34 @@ async function sfPointOf(env, uid) {
 }
 
 /* Where the seller is paid: an FPS proxy (mobile, email or FPS ID) and the
- * account holder's name. undefined = not in this request, false = remove. */
+ * account holder's name. undefined = not in this request, false = remove.
+ * A mobile is kept as +<country code>-<number>, the form Airwallex takes. */
 function payoutFields(input) {
   if (!('payout_fps' in input)) return undefined;
-  const fps = String(input.payout_fps || '').replace(/[\s\-()]/g, '');
+  const fps = fpsProxy(String(input.payout_fps || '').trim());
   const name = String(input.payout_name || '').replace(/\s+/g, ' ').trim();
   if (!fps) return false;
-  const ok = /^\+?\d{8,15}$/.test(fps) || /^\d{7,9}$/.test(fps) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fps);
-  if (!ok) throw new HttpError(400, 'the FPS ID should be a mobile number, an email or an FPS ID');
   if (!name || name.length > 80) throw new HttpError(400, 'give the name on the receiving account');
-  return { fps_id: fps.slice(0, 120), name };
+  return { fps_id: fps, name };
+}
+
+function fpsProxy(raw) {
+  if (!raw) return '';
+  if (raw.length <= 120 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) return raw;
+  const s = raw.replace(/[\s()]/g, '');
+  const digits = s.replace(/-/g, '');
+  // An FPS ID has 7 or 9 digits and no country code.
+  if (/^\d{7}$|^\d{9}$/.test(digits)) return digits;
+  // +852, or eight digits with no code: a Hong Kong mobile, which starts 4-9.
+  if (/^\+?852/.test(s) || /^\d{8}$/.test(digits)) {
+    const hk = digits.match(/^(?:\+?852)?([4-9]\d{7})$/);
+    if (!hk) throw new HttpError(400, 'the FPS number is not a valid Hong Kong mobile');
+    return '+852-' + hk[1];
+  }
+  const abroad = s.match(/^\+([1-9]\d{0,2})-([\d-]+)$/);
+  const local = abroad ? abroad[2].replace(/-/g, '') : '';
+  if (/^\d{4,14}$/.test(local)) return '+' + abroad[1] + '-' + local;
+  throw new HttpError(400, 'the FPS ID should be a mobile number, an email or an FPS ID');
 }
 
 async function getUser(ctx, uid) {

@@ -2070,6 +2070,11 @@ a.tag-link:focus-visible {
   width: 100%;
   box-sizing: border-box;
 }
+.mk-fps {
+  display: grid;
+  grid-template-columns: 5em 1fr;
+  gap: 8px;
+}
 .mk-form > .btn {
   justify-self: start;
 }
