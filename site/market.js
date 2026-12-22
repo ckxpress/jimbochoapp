@@ -276,7 +276,8 @@
     else if (/no such SF pickup point/.test(msg)) msg = '找不到這個順豐自提點，請重新搜尋並選擇。';
     else if (/waiting for the buyer to pay/.test(msg)) msg = '買家付款後才可以寄出。';
     else if (/pay for the book first/.test(msg)) msg = '請先付款。';
-    else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼、電郵或 FPS 識別碼。';
+    else if (/not a valid Hong Kong mobile/.test(msg)) msg = '收款 FPS 不是有效的香港手機號碼（8 位數字，以 4 至 9 開頭）。如果是 FPS 識別碼，請清空區號；如果是其他地區的手機，請更改區號。';
+    else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼（連區號）、電郵或 FPS 識別碼。';
     else if (/name on the receiving account/.test(msg)) msg = '請填寫收款戶口的名稱。';
     else if (/payment provider/.test(msg)) msg = '付款服務暫時出錯，請稍後再試。';
     else if (/just bought this copy|not available/.test(msg)) msg = '這本書剛剛被其他書友買了。';
@@ -488,6 +489,25 @@
     return function () { return chosen ? chosen.code : ''; };
   }
 
+  /* 收款 FPS is a country code and a number. The code starts at +852 and can be
+     changed; it is empty for an email or an FPS ID, which have none. */
+  function splitFps(id) {
+    id = String(id || '');
+    if (!id) return { code: '+852', number: '' };
+    var hk = id.match(/^(?:\+?852-?)?(\d{8})$/);
+    if (hk) return { code: '+852', number: hk[1] };
+    var abroad = id.match(/^(\+\d{1,3})-(\d+)$/);
+    return abroad ? { code: abroad[1], number: abroad[2] } : { code: '', number: id };
+  }
+
+  function joinFps(code, number) {
+    number = number.trim();
+    code = code.replace(/\D/g, '').replace(/^0+/, '');
+    // An email has no code, and a number typed with its own + keeps that one.
+    if (!number || !code || number.indexOf('@') !== -1 || number.charAt(0) === '+') return number;
+    return '+' + code + '-' + number;
+  }
+
   function renderMe(box) {
     if (!signedIn()) { location.hash = '#/signin'; return; }
     Promise.all([loadMe(true), call('GET', '/api/me/copies'), call('GET', '/api/me/wants'), call('GET', '/api/requests')])
@@ -496,6 +516,7 @@
         var copies = r[1].copies;
         var wants = r[2].wants;
         var requests = r[3].requests;
+        var fps = splitFps(u.payout && u.payout.fps_id);
         var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
           '<h1>我的帳戶</h1>' +
@@ -510,8 +531,10 @@
           '<div class="mk-sf" id="mk-sf"></div>' +
           '<label><span>簡介</span><textarea name="bio" maxlength="500" rows="2">' + esc(u.bio) + '</textarea></label>' +
           (payOn
-            ? '<label><span>收款 FPS</span><input name="payout_fps" placeholder="手機、電郵或 FPS 識別碼；賣書才需要" value="' +
-              esc(u.payout ? u.payout.fps_id : '') + '"></label>' +
+            ? '<label><span>收款 FPS</span><span class="mk-fps">' +
+              '<input name="payout_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(fps.code) + '">' +
+              '<input name="payout_fps" aria-label="收款 FPS" placeholder="手機、電郵或 FPS 識別碼" value="' + esc(fps.number) + '"></span></label>' +
+              '<p class="mk-faint">賣書才需要。區號只用於手機號碼，可以更改；用 FPS 識別碼請清空區號。</p>' +
               '<label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名" value="' +
               esc(u.payout ? u.payout.name : '') + '"></label>' +
               '<p class="mk-faint">買家經義守書店以 FPS 付款，確認收書後，我們轉賬到這個 FPS。只有管理員看得到。</p>'
@@ -536,7 +559,7 @@
             name: form.name.value, phone: form.phone.value, bio: form.bio.value,
           };
           change.sf_point = sfPoint();
-          if (form.payout_fps) { change.payout_fps = form.payout_fps.value; change.payout_name = form.payout_name.value; }
+          if (form.payout_fps) { change.payout_fps = joinFps(form.payout_code.value, form.payout_fps.value); change.payout_name = form.payout_name.value; }
           call('PATCH', '/api/me', change).then(function (d) {
             me = d.user;
             form.querySelector('.mk-status').textContent = '已儲存';

@@ -148,7 +148,8 @@ export async function verifyWebhook(env, headers, rawBody, now) {
  *
  * Docs: https://www.airwallex.com/docs/payouts/payout-network/bank-accounts/hong-kong-sar
  * FPS takes a proxy instead of an account number: an FPS ID (7-9 digits),
- * a phone number as +852-nnnnnnnn, or an email address.
+ * a phone number as +852-nnnnnnnn (or another country code), or an email
+ * address.
  */
 export function payoutsEnabled(env) {
   return paymentsEnabled(env) && String(env.AUTO_PAYOUT || '') === '1';
@@ -156,8 +157,11 @@ export function payoutsEnabled(env) {
 
 /** The FPS proxy a seller gave, as Airwallex's routing type and value. */
 export function fpsRouting(fpsId) {
-  const v = String(fpsId || '').replace(/[\s\-()]/g, '');
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return { type: 'email_address', value: v };
+  const raw = String(fpsId || '').trim();
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) return { type: 'email_address', value: raw };
+  // A mobile from elsewhere, kept with its country code set apart: +86-138…
+  if (/^\+(?!852)\d{1,3}-\d{4,14}$/.test(raw)) return { type: 'phone_number', value: raw };
+  const v = raw.replace(/[\s\-()]/g, '');
   // A Hong Kong mobile: 8 digits, with or without +852 / 852 in front.
   let m = v.match(/^(?:\+?852)?([4-9]\d{7})$/);
   if (m) return { type: 'phone_number', value: '+852-' + m[1] };

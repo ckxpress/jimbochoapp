@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './index.js';
 import { resetKeyCache, JWKS_URL } from './auth.js';
+import { fpsRouting } from './pay.js';
 import { COMMUNITY_ROWID_BASE } from './record.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -314,7 +315,24 @@ check('nor priced later without one', r.status === 409 && /FPS ID/.test(r.json.e
 r = await call('PATCH', '/api/me', A, { payout_fps: 'not an id', payout_name: 'Chan Tai Man' });
 check('bad FPS ID → 400', r.status === 400, r);
 r = await call('PATCH', '/api/me', A, { payout_fps: '9876 5432', payout_name: 'CHAN TAI MAN' });
-check('seller saves an FPS ID', r.status === 200 && r.json.user.payout.fps_id === '98765432', r);
+check('seller saves an FPS ID', r.status === 200 && r.json.user.payout.fps_id === '+852-98765432', r);
+for (const bad of ['+852-21234567', '+852-9876543', '+852-987654321', '+85212345678', '21234567']) {
+  r = await call('PATCH', '/api/me', A, { payout_fps: bad, payout_name: 'CHAN TAI MAN' });
+  check('not a Hong Kong mobile: ' + bad, r.status === 400 && /valid Hong Kong mobile/.test(r.json.error), r);
+}
+for (const [typed, kept, type] of [
+  ['+852-9876 5432', '+852-98765432', 'phone_number'], ['+86-138 1234 5678', '+86-13812345678', 'phone_number'],
+  ['1234567', '1234567', 'fps_identifier'], ['123456789', '123456789', 'fps_identifier'],
+  ['tai-man@example.com', 'tai-man@example.com', 'email_address'],
+]) {
+  r = await call('PATCH', '/api/me', A, { payout_fps: typed, payout_name: 'CHAN TAI MAN' });
+  const route = fpsRouting(kept);
+  check('FPS taken and routed: ' + typed, r.status === 200 && r.json.user.payout.fps_id === kept && route.type === type && route.value === kept, r);
+}
+check('an old bare number still routes', fpsRouting('98765432').value === '+852-98765432');
+r = await call('PATCH', '/api/me', A, { payout_fps: '+13812345678', payout_name: 'CHAN TAI MAN' });
+check('a foreign number needs its code set apart', r.status === 400, r);
+await call('PATCH', '/api/me', A, { payout_fps: '98765432', payout_name: 'CHAN TAI MAN' });
 r = await call('GET', '/api/users/seller-a');
 check('the FPS ID is not public', !JSON.stringify(r.json).includes('98765432'), r.json);
 
@@ -382,7 +400,7 @@ r = await call('GET', '/api/admin/payouts', A);
 check('non-admin cannot see payouts', r.status === 403, r);
 r = await call('GET', '/api/admin/payouts', K);
 const owed = r.json.payouts && r.json.payouts[0];
-check('admin sees what to pay and where', owed && owed.payout === 54 && owed.seller_fps === '98765432' && owed.seller_account_name === 'CHAN TAI MAN' && !!owed.book_id, r.json);
+check('admin sees what to pay and where', owed && owed.payout === 54 && owed.seller_fps === '+852-98765432' && owed.seller_account_name === 'CHAN TAI MAN' && !!owed.book_id, r.json);
 r = await call('POST', '/api/admin/payouts/' + owed.id, K, { done: 'refunded' });
 check('cannot refund a payout that is due', r.status === 409, r);
 r = await call('POST', '/api/admin/payouts/' + owed.id, K, { done: 'paid_out', ref: 'AWX-123' });

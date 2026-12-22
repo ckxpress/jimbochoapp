@@ -96,7 +96,10 @@ Jimbocho by FPS. Free copies, and everything when the keys are absent, work
 as before: the two people settle between themselves.
 
 1. Listing a priced copy needs a **收款 FPS** (mobile, email or FPS ID, plus
-   the account name) on 我的帳戶; it is shown only to admins. A buyer orders.
+   the account name) on 我的帳戶; it is shown only to admins. The country code
+   starts at +852 and can be changed; with +852 the number must be a Hong Kong
+   mobile (8 digits, starting 4-9). An FPS ID goes in with the code cleared.
+   A buyer orders.
    An order not paid within **30 minutes** lapses: it is cancelled and the
    copy freed the next time anyone opens the book page or tries to buy it
    (no timer). Each new QR restarts the 30 minutes.
@@ -120,7 +123,7 @@ as before: the two people settle between themselves.
 buyer's 確認收到 makes the Worker pay the seller straight away: an Airwallex
 transfer (`/api/v1/transfers/create`, LOCAL, FPS) of the amount less the fee,
 from the HKD wallet, to the seller's FPS (`fps_identifier` for a 7 or 9 digit
-ID, `phone_number` +852-nnnnnnnn for a mobile, `email_address`). The transfer's
+ID, `phone_number` +852-nnnnnnnn for a mobile (or its own country code), `email_address`). The transfer's
 request id is `payout-<payment id>`, so a retry cannot pay twice. The payment
 becomes 已轉賬 with `settled_ref` `airwallex:<transfer id>`. If Airwallex
 refuses (not enough balance — FPS takings settle T+1 —, a key without
