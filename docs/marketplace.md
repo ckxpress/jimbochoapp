@@ -139,6 +139,19 @@ reason and a 以 Airwallex 轉賬 button to try again; paying by hand still work
 The API key then needs Payouts access (create and read transfers) as well as
 Payment Acceptance. Refunds stay manual.
 
+**The name on bank records.** The Worker sends "Just Books" (`STATEMENT_NAME`
+in `pay.js`) as the payment's `descriptor` and at the start of each payout's
+`reference`. That does not replace the other party's name:
+
+- Buyer paying: Airwallex's
+  [FPS page](https://www.airwallex.com/docs/payments/payment-methods/apac/fps)
+  says "Airwallex (Hong Kong) Limited will appear as the recipient", so the
+  descriptor cannot change the payee.
+- Seller being paid: the payer is the Airwallex account owner by default.
+  Another payer name needs Pay On Behalf Of, which Airwallex
+  [approves case by case](https://www.airwallex.com/docs/payouts/transfers/create-a-transfer).
+  Whether the reference is shown depends on the seller's bank.
+
 Setup:
 
 1. Airwallex → Developer → API keys: create a key with Payment Acceptance
