@@ -195,7 +195,7 @@ case the precomputed pages do not cover:
 |---|---|
 | landing view, precomputed scope pages | static files, unchanged |
 | search, filtered browse, facet counts | the API |
-| book page (`docs` blob) | the API once `D1_DOCS` is on (below); until then the file in R2 |
+| book page (`docs` blob) | the API, or the file in R2 for a book whose details are not in D1 |
 | API unreachable | falls back to the file, with a warning in the console |
 
 `npm start` serves `/api/search` itself, from `site/data/books.db`, using the
@@ -207,16 +207,14 @@ to call at all, since the deployed Worker only allows the jimbocho.app origin.
 
 The book page's `docs` blobs take D1 past the free plan's 500 MB per database,
 and a full database refuses every write, marketplace orders included. So
-`tools/d1/sync.js` loads them only when the repository variable `D1_DOCS` is
-`1`:
+`tools/d1/sync.js` loads them only when `D1_DOCS=1` is in its environment.
+`rebuild.yml` sets it, because the account has been on Workers Paid (10 GB per
+database) since 22 December 2026. Take it out before ever going back to the
+free plan, and drop the `docs` table: left in place, the details would stop
+being updated.
 
-1. Move the Cloudflare account to Workers Paid (10 GB per database).
-2. Set the variable `D1_DOCS` to `1` under Settings → Secrets and variables →
-   Actions → Variables.
-3. Run **Rebuild catalogue** with **Also apply the search-index delta to D1**
-   ticked. The first run writes one row per book; later ones only what changed.
-
-Leave it on afterwards: switched off, the details stop being updated. The file
+The first rebuild that applies the D1 delta writes one row per book; later ones
+write only what changed. The file
 in R2 is still rebuilt each time, as the offline copy and the fallback. Nothing
 a reader normally does opens it any more, so its size stops mattering.
 

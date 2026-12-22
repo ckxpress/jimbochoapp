@@ -209,10 +209,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Repository variable. Set to 1 only once the account is on Workers
-          # Paid: book details take D1 past the free plan's 500 MB, and a full
-          # database refuses marketplace writes too. See tools/d1/sync.js.
-          D1_DOCS: ${{ vars.D1_DOCS }}
+          # Needs Workers Paid (on since 22 Dec 2026): book details take D1 past
+          # the free plan's 500 MB, and a full database refuses marketplace
+          # writes too. See tools/d1/sync.js.
+          D1_DOCS: '1'
         run: |
           # A pipeline's status is its last command's, so `node … | tee` would
           # report tee's 0 however sync.js fared — which, with
