@@ -42,6 +42,20 @@ async function numbersOf(env, ids) {
   }
 }
 
+const NUMBERS_PAGE = 10000;
+
+/**
+ * The numbers handed out after `after`, as [n, id], for the build to list
+ * these books in the sitemap. `next` is the `after` of the next page, or null.
+ */
+export async function listNumbers(env, after) {
+  const rows = await all(env, 'SELECT n, id FROM book_numbers WHERE n > ? ORDER BY n LIMIT ' + NUMBERS_PAGE, [after]);
+  return {
+    numbers: rows.map((r) => [r.n, r.id]),
+    next: rows.length === NUMBERS_PAGE ? rows[rows.length - 1].n : null,
+  };
+}
+
 const numbered = (id, numbers) => (numbers.has(id) ? BookUrl.numberKey(numbers.get(id)) : BookUrl.encodeId(id));
 
 /** isbn -> every record that carries it. */

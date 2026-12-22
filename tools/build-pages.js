@@ -87,14 +87,17 @@ function appLink(facet, value) {
 
 /* Every record of the catalogue, from the shards in git, sorted into books.
  * `isbns` have a page at /isbn/<isbn>; `volumes` are the ids of the later
- * volumes of a set, which share their ISBN with that page and are not on it. */
+ * volumes of a set, which share their ISBN with that page and are not on it.
+ * `unnamed` are the ids whose page is at /isbn/na<number>: the record that
+ * represents each of those volumes, and every book without an ISBN. */
 function catalogue(manifest) {
   const byIsbn = new Map();
+  const unnamed = [];
   for (const ds of manifest.datasets) {
     for (const file of ds.files.index) {
       for (const row of JSON.parse(fs.readFileSync(path.join(ROOT, 'site', 'data', file), 'utf8'))) {
         const isbn = BookUrl.isbnOf(row);
-        if (!isbn) continue;
+        if (!isbn) { unnamed.push(row.id); continue; }
         if (!byIsbn.has(isbn)) byIsbn.set(isbn, []);
         byIsbn.get(isbn).push(row);
       }
@@ -103,9 +106,33 @@ function catalogue(manifest) {
   const volumes = new Set();
   for (const rows of byIsbn.values()) {
     if (rows.length < 2) continue;
-    for (const book of BookUrl.books(rows).slice(1)) for (const row of book) volumes.add(row.id);
+    for (const book of BookUrl.books(rows).slice(1)) {
+      unnamed.push(book[0].id);
+      for (const row of book) volumes.add(row.id);
+    }
   }
-  return { isbns: [...byIsbn.keys()].sort(), volumes };
+  return { isbns: [...byIsbn.keys()].sort(), volumes, unnamed };
+}
+
+/* The keys of those ids. Their numbers are only in the database. Without an
+ * answer the site still publishes, and the next deploy lists them. */
+async function numberKeys(api, ids) {
+  const wanted = new Set(ids);
+  const numbers = [];
+  try {
+    for (let after = 0; after !== null;) {
+      const res = await fetch(api + '/api/book-numbers?after=' + after, { signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const page = await res.json();
+      for (const [n, id] of page.numbers) if (wanted.has(id)) numbers.push(n);
+      after = page.next;
+    }
+  } catch (err) {
+    console.error('! no book numbers (' + err.message + '): leaving ' +
+      ids.length.toLocaleString('en-US') + ' books without an ISBN out of the sitemap');
+    return [];
+  }
+  return numbers.map(BookUrl.numberKey);
 }
 
 /* Marks those volumes in the precomputed views the app opens with, which
@@ -378,7 +405,7 @@ footer{max-width:1100px;margin:40px auto 0;padding:16px;border-top:1px solid var
 
 /* ------------------------------------------------------------------ main */
 
-function main() {
+async function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'site', 'data', 'manifest.json'), 'utf8'));
   const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'datasets.json'), 'utf8'));
   const datasets = registry.datasets || registry;
@@ -387,7 +414,7 @@ function main() {
     throw new Error('manifest has no pages.scopes — run npm run build:db first');
   }
 
-  const { isbns, volumes } = catalogue(manifest);
+  const { isbns, volumes, unnamed } = catalogue(manifest);
   markVolumes(manifest, volumes);
 
   const scopes = scopeList(manifest);
@@ -430,10 +457,12 @@ function main() {
   // then GitHub Pages serves each with status 404, and listing 347,000 of
   // those is how a site teaches a crawler to stop asking.
   const maps = ['sitemap-pages.xml'];
+  let keys = [];
   if (process.env.BOOK_PAGES === '1') {
-    for (let i = 0; i < isbns.length; i += SITEMAP_MAX) {
+    keys = isbns.concat(await numberKeys(manifest.api, unnamed));
+    for (let i = 0; i < keys.length; i += SITEMAP_MAX) {
       const name = 'sitemap-books-' + (i / SITEMAP_MAX + 1) + '.xml.gz';
-      const part = isbns.slice(i, i + SITEMAP_MAX).map((isbn) => ORIGIN + BookUrl.at(isbn));
+      const part = keys.slice(i, i + SITEMAP_MAX).map((key) => ORIGIN + BookUrl.at(key));
       fs.writeFileSync(path.join(DEST, name), zlib.gzipSync(sitemap(part)));
       maps.push(name);
     }
@@ -445,7 +474,8 @@ function main() {
     console.log('    ' + FACETS[facet].label.padEnd(6) + String(list.length).padStart(5));
   }
   console.log('  sitemap.xml: ' + urls.length.toLocaleString('en-US') + ' pages, ' +
-    (maps.length > 1 ? isbns.length.toLocaleString('en-US') + ' books' : 'no books'));
+    (keys.length ? keys.length.toLocaleString('en-US') + ' books, ' +
+      (keys.length - isbns.length).toLocaleString('en-US') + ' of them by number' : 'no books'));
 }
 
 // The protocol's own limit on one sitemap file.
@@ -467,4 +497,7 @@ function sitemap(urls) {
     '\n</urlset>\n';
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -86,6 +86,11 @@ db.exec(read('tools', 'd1', 'book-numbers.sql'));
 check('numbers stay put when run again', number('ncl-holdings:005345438') === before);
 check('and are not reused', number('ncl-holdings:new') === Math.max(...db.prepare('SELECT n FROM book_numbers').all().map((r) => r.n)));
 
+d = await api('/api/book-numbers');
+check('the sitemap can list the numbers', d.next === null && d.numbers.some(([n, id]) => n === before && id === 'ncl-holdings:005345438'), d);
+d = await api('/api/book-numbers?after=' + before);
+check('from any point on', d.numbers.length > 0 && d.numbers.every(([n]) => n > before), d);
+
 /* ---- search rows */
 d = await api('/api/search?ids=hkpl-2025:1,hkpl-2017:2017-2,ncl-holdings:005345438,hkpl-2017:2017-1&held=off');
 const paths = Object.fromEntries(d.rows.map((r) => [r.id, r.path]));
