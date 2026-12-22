@@ -184,6 +184,9 @@ a {
   border: 1px solid var(--line-strong);
   border-radius: 999px;
 }
+.search input:placeholder-shown {
+  text-overflow: ellipsis;
+}
 .search input:focus {
   border-color: var(--focus);
 }
@@ -289,8 +292,20 @@ a {
   gap: 8px;
   align-items: center;
 }
-.menu-label {
+/* The member's picture at the end of the bar, leading to 我的帳戶. */
+.account-link {
+  display: inline-flex;
+  border-radius: 50%;
+}
+.account-link[hidden] {
   display: none;
+}
+.account-link .mk-face {
+  width: 36px;
+  height: 36px;
+}
+.account-link:hover .mk-face {
+  border-color: var(--text-soft);
 }
 .menu-dot {
   display: none;
@@ -1152,11 +1167,8 @@ a.tag-link:focus-visible {
   .menu-panel.open {
     display: flex;
   }
-  /* Every row the same: plain text, flush left. The glyphs are dropped
-     rather than kept, because only two of the four have one and the labels
-     would step in and out. */
-  .menu-panel .btn,
-  .menu-panel .btn.icon {
+  /* Every row the same: plain text, flush left. */
+  .menu-panel .btn {
     display: flex;
     align-items: center;
     justify-content: flex-start;
@@ -1169,13 +1181,6 @@ a.tag-link:focus-visible {
   }
   .menu-panel .btn:hover {
     background: var(--bg-sunken);
-  }
-  .menu-panel .btn svg,
-  .menu-panel .btn > [aria-hidden='true'] {
-    display: none;
-  }
-  .menu-label {
-    display: inline;
   }
   /* The shelf count lives inside the closed menu, so mark the ☰ instead. */
   .menu-dot {
@@ -2212,4 +2217,5 @@ a.tag-link:focus-visible {
 /* The shelf on a public page: the grid is styled for the full width. */
 #mk-shelf { margin: 12px 0; }
 .mk-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.mk-theme { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .mk-username { color: var(--text-soft); }
