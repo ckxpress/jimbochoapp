@@ -177,4 +177,6 @@ npm run test:worker   # the search API's metering, as before
 - Community books reach the R2 database, and so offline use and the static
   browse pages, only once the nightly export exists. Search and book pages
   have them at once.
-- 我的書架 (the browser-only shelf) and listed copies are still separate.
+- 我的書架 and listed copies are still separate: a price on the shelf is a
+  private note, and only a listed copy (`copies`) can be bought. The shelf's
+  「上架出售」 opens the listing form with that price filled in.
