@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
   uid TEXT PRIMARY KEY,
   email TEXT,
   name TEXT,
-  district TEXT,             -- shown to others instead of an address
+  district TEXT,             -- no longer used: see sf_points
   bio TEXT,
   phone TEXT,                -- for the courier; shown only to the other side
                              -- of an accepted request. Not verified.
@@ -48,8 +48,8 @@ CREATE TABLE IF NOT EXISTS copies (
   condition TEXT,            -- 'new' | 'like-new' | 'good' | 'fair' | 'poor'
   price REAL,
   currency TEXT NOT NULL DEFAULT 'HKD',
-  delivery TEXT NOT NULL DEFAULT 'both',  -- 'post' | 'meet' | 'both'
-  district TEXT,
+  delivery TEXT NOT NULL DEFAULT 'both',  -- no longer used: every copy goes
+  district TEXT,                          -- by SF to the buyer's 順豐自提點
   note TEXT,
   status TEXT NOT NULL DEFAULT 'available', -- 'available' | 'reserved' | 'gone' | 'hidden'
   created_at TEXT NOT NULL,
@@ -144,6 +144,16 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_payments_intent ON payments(intent_id);
+
+-- Each reader's 順豐自提點: the number of the SF Station or SF Locker their
+-- books are sent to. Its address is looked up in site/data/sf-points.json.
+-- Private: shown only to the seller of a book they have ordered. Its own
+-- table for the same reason as payout_accounts.
+CREATE TABLE IF NOT EXISTS sf_points (
+  uid TEXT PRIMARY KEY,
+  code TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 
 -- 我的書架 for signed-in readers: the books they own, whether or not they
 -- have listed a copy. Counted in the "most readers hold it" ranking.

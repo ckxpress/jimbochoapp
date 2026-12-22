@@ -27,7 +27,6 @@
   var api = ''; // the Worker's origin, from the manifest
 
   var CONDITION = { 'new': '全新', 'like-new': '近全新', good: '良好', fair: '尚可', poor: '有瑕疵' };
-  var DELIVERY = { post: '郵寄／速遞', meet: '面交', both: '郵寄或面交' };
   var REQUEST_STATUS = {
     asked: '等待回覆', accepted: '已落單', declined: '已婉拒', cancelled: '已取消', posted: '已寄出', received: '已收到',
   };
@@ -61,8 +60,7 @@
 
   function userLink(u) {
     if (!u) return '';
-    return '<a href="#/u/' + encodeURIComponent(u.uid) + '">' + esc(u.name || '書友') + '</a>' +
-      (u.district ? ' <span class="mk-faint">· ' + esc(u.district) + '</span>' : '');
+    return '<a href="#/u/' + encodeURIComponent(u.uid) + '">' + esc(u.name || '書友') + '</a>';
   }
 
   /* ---------------------------------------------------------------- auth */
@@ -233,7 +231,7 @@
 
   /* Refused because the profile lacks what a buyer or seller must have. */
   function needsProfile(err) {
-    return !!err && /phone number|FPS ID to your profile/.test(err.message || '');
+    return !!err && /(phone number|FPS ID|SF pickup point) to your profile/.test(err.message || '');
   }
 
   /* Errors the reader can act on get said in words; a signed-out error
@@ -258,18 +256,24 @@
       return;
     }
     if (needsProfile(err)) {
-      // Buying or listing a book needs a phone number for the courier, and
-      // listing a priced one needs an FPS ID to be paid to. Send them to fill it
+      // Buying or listing a book needs a phone number for the courier, buying
+      // a 順豐自提點 to send it to, and listing a priced one an FPS ID. Send them to fill it
       // in, and back here afterwards.
+      var needPoint = /SF pickup point/.test(err.message);
       alert(/FPS/.test(err.message)
         ? '請先在「我的帳戶」填寫收款 FPS，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
-        : '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。填好後會帶你回到這裏。');
+        : needPoint
+          ? '請先在「我的帳戶」' + (/phone/.test(err.message) ? '填寫電話號碼及' : '') + '選擇順豐自提點，賣家會把書寄到那裏。填好後會帶你回到這裏。'
+          : '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。填好後會帶你回到這裏。');
+      if (needPoint) sessionStorage.setItem('market.needPoint', '1');
+      else sessionStorage.removeItem('market.needPoint');
       sessionStorage.setItem('market.after', location.hash);
       location.hash = '#/me';
       return;
     }
     var msg = String((err && err.message) || err);
     if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。';
+    else if (/no such SF pickup point/.test(msg)) msg = '找不到這個順豐自提點，請重新搜尋並選擇。';
     else if (/waiting for the buyer to pay/.test(msg)) msg = '買家付款後才可以寄出。';
     else if (/pay for the book first/.test(msg)) msg = '請先付款。';
     else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼、電郵或 FPS 識別碼。';
@@ -403,6 +407,87 @@
     location.hash = next || '#/me';
   }
 
+  /* ------------------------------------------------------------- 順豐自提點 */
+
+  var SF_KIND = { station: '順豐站', locker: '智能櫃', partner: '合作點' };
+  var SF_SITE = 'https://hk.sf-express.com/hk/tc/more/sf-locker';
+  var sfPoints = null;
+  function loadSfPoints() {
+    if (!sfPoints) {
+      sfPoints = fetch('data/sf-points.json').then(function (r) {
+        if (!r.ok) throw new Error('sf-points ' + r.status);
+        return r.json();
+      }).then(function (d) { return d.points; });
+      sfPoints.catch(function () { sfPoints = null; }); // let the next try fetch again
+    }
+    return sfPoints;
+  }
+
+  function pointHtml(p) {
+    return '<strong>' + esc(p.code) + '</strong>' +
+      (p.unlisted ? '<div class="mk-faint">不在我們的名單上，請先到<a href="' + SF_SITE + '" target="_blank" rel="noopener">順豐網站</a>核對點碼和地址。</div>'
+        : ' <span class="mk-tag">' + (SF_KIND[p.kind] || '') + '</span> ' + (p.kind === 'partner' ? esc(p.name || '') : '') +
+          '<div>' + esc(p.address) + '</div>' + (p.hours ? '<div class="mk-faint">' + esc(p.hours) + '</div>' : ''));
+  }
+
+  /* Search by address, area or number, then tap one. Returns a function
+     giving the chosen number, '' for none. */
+  function pointPicker(host, current) {
+    var chosen = current || null;
+    host.innerHTML = '<label><span>順豐自提點</span><input type="search" autocomplete="off" enterkeyhint="search"' +
+      ' placeholder="輸入地址、地區或點碼搜尋"></label>' +
+      '<div class="mk-sf-chosen"></div><p class="mk-faint" role="status"></p><ul class="mk-sf-list"></ul>';
+    var input = host.querySelector('input');
+    var status = host.querySelector('[role=status]');
+    var list = host.querySelector('.mk-sf-list');
+    var timer = null;
+
+    function drawChosen() {
+      var el = host.querySelector('.mk-sf-chosen');
+      el.innerHTML = chosen ? pointHtml(chosen) + '<button class="linkish" type="button">移除</button>' : '';
+      if (chosen) el.querySelector('button').addEventListener('click', function () { chosen = null; drawChosen(); });
+      if (!input.value) status.textContent = chosen ? '' : '買書時寄到這裏。只有你買書的賣家看得到。';
+    }
+
+    function search() {
+      var q = input.value;
+      if (!q.trim()) { list.innerHTML = ''; status.textContent = ''; drawChosen(); return; }
+      loadSfPoints().then(function (points) {
+        if (input.value !== q) return; // typed on since
+        var r = window.searchSfPoints(points, q, 20);
+        // A full number we do not have: a new locker, most likely.
+        var typed = window.sfCode(q);
+        if (typed && !(r.exact && r.total)) r = { exact: true, total: 1, points: [{ code: typed, unlisted: true }] };
+        status.textContent = !r.total
+          ? (q.trim().length < 2 ? '請輸入最少兩個字。' : '找不到。試試輸入地區、街名或屋苑名稱。')
+          : r.exact ? '找到 ' + r.total + ' 個' + (r.total > r.points.length ? '，顯示首 ' + r.points.length + ' 個；加上街名可收窄' : '') + '。按一下選擇。'
+            : '沒有完全相符的地址，以下是最接近的自提點。';
+        list.innerHTML = r.points.map(function (p, i) {
+          return '<li><button type="button" data-i="' + i + '">' +
+            (p.unlisted ? '<strong>' + esc(p.code) + '</strong><div class="mk-faint">不在我們的名單上，仍然使用這個點碼</div>' : pointHtml(p)) +
+            '</button></li>';
+        }).join('');
+        list.querySelectorAll('button').forEach(function (b) {
+          b.addEventListener('click', function () {
+            chosen = r.points[Number(b.dataset.i)];
+            input.value = '';
+            list.innerHTML = '';
+            drawChosen();
+            status.textContent = '已選擇。請按「儲存」。順豐的自提點會變動，請到順豐網站核對是否仍然營業。';
+          });
+        });
+      }, function () { status.textContent = '未能載入順豐自提點名單，請稍後再試。'; });
+    }
+
+    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(search, 200); });
+    // Enter would submit the profile with the search half done.
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); }
+    });
+    drawChosen();
+    return function () { return chosen ? chosen.code : ''; };
+  }
+
   function renderMe(box) {
     if (!signedIn()) { location.hash = '#/signin'; return; }
     Promise.all([loadMe(true), call('GET', '/api/me/copies'), call('GET', '/api/me/wants'), call('GET', '/api/requests')])
@@ -421,8 +506,8 @@
           '<h2 class="section-title">個人資料</h2>' +
           '<form class="mk-form" id="mk-profile">' +
           '<label><span>名稱</span><input name="name" maxlength="40" required value="' + esc(u.name) + '"></label>' +
-          '<label><span>地區</span><input name="district" maxlength="40" placeholder="例如：旺角、沙田" value="' + esc(u.district) + '"></label>' +
           '<label><span>電話</span><input name="phone" type="tel" inputmode="tel" placeholder="速遞需要；交易確認後才會給對方看" value="' + esc(u.phone) + '"></label>' +
+          '<div class="mk-sf" id="mk-sf"></div>' +
           '<label><span>簡介</span><textarea name="bio" maxlength="500" rows="2">' + esc(u.bio) + '</textarea></label>' +
           (payOn
             ? '<label><span>收款 FPS</span><input name="payout_fps" placeholder="手機、電郵或 FPS 識別碼；賣書才需要" value="' +
@@ -444,17 +529,21 @@
 
         box.querySelector('#mk-signout').addEventListener('click', signOut);
         var form = box.querySelector('#mk-profile');
+        var sfPoint = pointPicker(box.querySelector('#mk-sf'), u.sf_point);
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           var change = {
-            name: form.name.value, district: form.district.value, phone: form.phone.value, bio: form.bio.value,
+            name: form.name.value, phone: form.phone.value, bio: form.bio.value,
           };
+          change.sf_point = sfPoint();
           if (form.payout_fps) { change.payout_fps = form.payout_fps.value; change.payout_name = form.payout_name.value; }
           call('PATCH', '/api/me', change).then(function (d) {
             me = d.user;
             form.querySelector('.mk-status').textContent = '已儲存';
             var back = sessionStorage.getItem('market.after');
-            if (back && d.user.phone) {
+            var ready = d.user.phone && (!sessionStorage.getItem('market.needPoint') || d.user.sf_point);
+            if (back && ready) {
+              sessionStorage.removeItem('market.needPoint');
               sessionStorage.removeItem('market.after');
               location.hash = back;
             }
@@ -485,8 +574,7 @@
   function copyRowMine(c) {
     var status = c.status === 'reserved' ? '<span class="mk-tag">已有人落單</span>' : c.status === 'hidden' ? '<span class="mk-tag">已被隱藏</span>' : '';
     return '<li>' + bookLink(c.book_id, c.title) + ' ' + status +
-      '<div class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · ' +
-      esc(DELIVERY[c.delivery] || '') + '</div>' +
+      '<div class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</div>' +
       (c.status === 'available' ? '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">下架</button>' : '') +
       '</li>';
   }
@@ -635,10 +723,18 @@
   var NEXT = {
     seller: {
       asked: [['accept', '接受', true], ['decline', '婉拒'], ['gone', '這本書已沒有了']],
-      accepted: [['posted', '已寄出／已交收', true], ['gone', '這本書已沒有了']],
+      accepted: [['posted', '已寄出', true], ['gone', '這本書已沒有了']],
     },
     buyer: { asked: [['cancel', '取消索取']], accepted: [['received', '已收到', true], ['cancel', '取消']], posted: [['received', '已收到', true]] },
   };
+
+  /* Where the parcel goes: the seller copies it, the buyer checks it. */
+  function shipTo(q) {
+    if (q.ship_to === undefined || q.role === 'admin') return '';
+    return '<div class="mk-sf-chosen"><span class="mk-faint">' + (q.role === 'seller' ? '寄到買家的順豐自提點' : '寄到你的順豐自提點') + '</span><div>' +
+      (q.ship_to ? pointHtml(q.ship_to) : q.role === 'seller' ? '買家還未選擇，請在訊息中提醒對方。' : '還未選擇。') + '</div>' +
+      (q.role === 'buyer' && q.status === 'accepted' ? '<a href="#/me">' + (q.ship_to ? '更改' : '選擇自提點') + '</a>' : '') + '</div>';
+  }
 
   function renderRequest(box, id) {
     call('GET', '/api/requests/' + encodeURIComponent(id)).then(function (d) {
@@ -663,8 +759,8 @@
             ? '請在 30 分鐘內經義守書店以 FPS 付款，否則訂單會自動取消。付款後賣家會寄出，你確認收到後款項才轉給賣家。'
             : '有書友買了這本書，等待對方付款（30 分鐘內未付款會自動取消）。付款後請寄出。如果書已經沒有了，請按「這本書已沒有了」。')
           : q.pay_online
-            ? (q.role === 'seller' ? '買家已付款。請寄出或交收，然後按「已寄出」。如果書已經沒有了，請按「這本書已沒有了」，款項會退回買家。' : '已付款。收到書後按「已收到」，款項才會轉給賣家。')
-            : '請在訊息中約定付款（FPS、PayMe 或面交付款）及寄送方式。' + (q.role === 'seller' ? '寄出或交收後按「已寄出」。' : '收到書後按「已收到」。'),
+            ? (q.role === 'seller' ? '買家已付款。請寄到買家的順豐自提點，然後按「已寄出」。如果書已經沒有了，請按「這本書已沒有了」，款項會退回買家。' : '已付款。收到書後按「已收到」，款項才會轉給賣家。')
+            : '請在訊息中約定付款方式（FPS 或 PayMe）。' + (q.role === 'seller' ? '寄到買家的順豐自提點後按「已寄出」。' : '收到書後按「已收到」。'),
         posted: q.role === 'buyer' ? '收到書後請按「已收到」。' : '等待對方確認收到。',
         received: '交易完成。',
       }[q.status] || '';
@@ -673,8 +769,8 @@
         '<p><span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span> ' +
         (q.role === 'buyer' ? (c.price > 0 ? '賣家：' : '賣家／送書人：') : (c.price > 0 ? '買家：' : '索取者：')) + userLink(other) +
         (other && other.phone ? ' · 電話 <a href="tel:' + esc(other.phone) + '">' + esc(other.phone) + '</a>' : '') + '</p>' +
-        '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · ' +
-        esc(DELIVERY[c.delivery] || '') + (c.district ? ' · ' + esc(c.district) : '') + '</p>' +
+        '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</p>' +
+        shipTo(q) +
         (c.note ? '<p class="mk-quote">' + esc(c.note) + '</p>' : '') +
         (pay ? '<p class="mk-faint">付款：' + esc(PAYMENT_STATUS[pay.status] || pay.status) + ' · HK$' + esc(pay.amount) +
           (q.role === 'seller' && pay.payout !== undefined ? '，你會收到 HK$' + esc(pay.payout) + (pay.fee ? '（扣除平台費 HK$' + esc(pay.fee) + '）' : '') : '') +
@@ -774,12 +870,12 @@
     call('GET', '/api/users/' + encodeURIComponent(uid), null, false).then(function (d) {
       var u = d.user;
       box.innerHTML = '<h1>' + esc(u.name) + '</h1>' +
-        '<p class="mk-faint">' + (u.district ? esc(u.district) + ' · ' : '') + '自 ' + esc(when(u.since)) + ' 加入</p>' +
+        '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
         (u.bio ? '<p>' + esc(u.bio) + '</p>' : '') +
         '<h2 class="section-title">可索取的書（' + d.copies.length + '）</h2>' +
         (d.copies.length ? '<ul class="mk-list">' + d.copies.map(function (c) {
           return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
-            esc(CONDITION[c.condition] || '狀況未填') + ' · ' + esc(DELIVERY[c.delivery] || '') + '</div></li>';
+            esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
         }).join('') + '</ul>' : '<p class="mk-faint">目前沒有。</p>');
     }, function (err) { handle(err, box); });
   }
@@ -850,8 +946,7 @@
       host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2>' +
         (copies.length ? '<ul class="mk-list">' + copies.map(function (c) {
           var own = mine && c.uid === mine;
-          return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') +
-            ' · ' + esc(DELIVERY[c.delivery] || '') + (c.district ? ' · ' + esc(c.district) : '') +
+          return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · 寄到你的順豐自提點' +
             '<div>' + userLink(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已售出</span>' : '') + '</div>' +
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
             (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '" data-price="' + esc(c.price === null || c.price === undefined ? '' : c.price) + '">' +
@@ -939,20 +1034,17 @@
   }
 
   function listForm(host, bookId, draft) {
-    loadMe().then(function (u) {
+    loadMe().then(function () {
       host.innerHTML = '<form class="mk-form" id="mk-copy">' +
         '<label><span>價錢 (HK$)</span><input name="price" type="number" min="0" step="1" inputmode="decimal" placeholder="0 = 免費送出；留空 = 未定價"></label>' +
         '<label><span>書況</span><select name="condition"><option value="">未填</option>' +
         Object.keys(CONDITION).map(function (k) { return '<option value="' + k + '">' + CONDITION[k] + '</option>'; }).join('') +
         '</select></label>' +
-        '<label><span>交收</span><select name="delivery">' +
-        Object.keys(DELIVERY).map(function (k) { return '<option value="' + k + '"' + (k === 'both' ? ' selected' : '') + '>' + DELIVERY[k] + '</option>'; }).join('') +
-        '</select></label>' +
-        '<label><span>地區</span><input name="district" maxlength="40" value="' + esc(u.district) + '"></label>' +
         '<label><span>備註</span><textarea name="note" rows="2" maxlength="1000" placeholder="例如：有筆記、書腰齊全"></textarea></label>' +
+        '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書寄到那裏。</p>' +
         '<button class="btn primary" type="submit">上架</button></form>';
       var form = host.querySelector('#mk-copy');
-      ['price', 'condition', 'delivery', 'district', 'note'].forEach(function (k) {
+      ['price', 'condition', 'note'].forEach(function (k) {
         if (draft && draft[k] !== null && draft[k] !== undefined) form[k].value = draft[k];
       });
       form.addEventListener('submit', function (e) {
@@ -960,8 +1052,6 @@
         var fields = {
           price: form.price.value === '' ? null : Number(form.price.value),
           condition: form.condition.value,
-          delivery: form.delivery.value,
-          district: form.district.value,
           note: form.note.value,
         };
         call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields)).then(function (d) {

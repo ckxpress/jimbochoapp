@@ -18,6 +18,8 @@ import {
   buildCommunityRecord, bookRow, searchText, BOOK_COLUMNS,
   COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
 } from './record.js';
+import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
+import SF from '../../site/sf-points.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -26,7 +28,7 @@ import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verify
 export const DAILY_WRITES = 400;
 
 const CONDITIONS = new Set(['new', 'like-new', 'good', 'fair', 'poor']);
-const DELIVERY = new Set(['post', 'meet', 'both']);
+const SF_BY_CODE = new Map(SF_POINTS.points.map((p) => [p.code, p]));
 const MAX_PRICE = 100000;
 
 class HttpError extends Error {
@@ -230,19 +232,20 @@ function isAdmin(user) {
   return user && user.role === 'admin';
 }
 
-/** What anyone may see about a person. Never email or phone. */
+/** What anyone may see about a person. Never email, phone or pickup point. */
 function publicUser(u) {
   if (!u) return null;
-  return { uid: u.uid, name: u.name, district: u.district || '', bio: u.bio || '', since: u.created_at };
+  return { uid: u.uid, name: u.name, bio: u.bio || '', since: u.created_at };
 }
 
 async function getMe(ctx) {
   const u = ctx.user;
   const payout = await ctx.env.DB.prepare('SELECT fps_id, name FROM payout_accounts WHERE uid = ?').bind(u.uid).first();
+  const point = await sfPointOf(ctx.env, u.uid);
   return {
     user: {
       ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
-      payout: payout || null,
+      payout: payout || null, sf_point: point,
     },
     payments: paymentsEnabled(ctx.env),
   };
@@ -252,14 +255,13 @@ async function patchMe(ctx, input) {
   const u = ctx.user;
   const next = {
     name: field(input, 'name', u.name, 40),
-    district: field(input, 'district', u.district, 40),
     bio: field(input, 'bio', u.bio, 500),
     phone: phoneField(input, u.phone),
   };
   if (!next.name) throw new HttpError(400, 'a display name is required');
   const statements = [
-    ctx.env.DB.prepare('UPDATE users SET name = ?, district = ?, bio = ?, phone = ?, updated_at = ? WHERE uid = ?')
-      .bind(next.name, next.district, next.bio, next.phone, nowIso(), u.uid),
+    ctx.env.DB.prepare('UPDATE users SET name = ?, bio = ?, phone = ?, updated_at = ? WHERE uid = ?')
+      .bind(next.name, next.bio, next.phone, nowIso(), u.uid),
   ];
   const payout = payoutFields(input);
   if (payout === false) {
@@ -269,6 +271,15 @@ async function patchMe(ctx, input) {
       'INSERT INTO payout_accounts (uid, fps_id, name, updated_at) VALUES (?, ?, ?, ?)' +
       ' ON CONFLICT(uid) DO UPDATE SET fps_id = excluded.fps_id, name = excluded.name, updated_at = excluded.updated_at'
     ).bind(u.uid, payout.fps_id, payout.name, nowIso()));
+  }
+  const point = sfPointField(input);
+  if (point === '') {
+    statements.push(ctx.env.DB.prepare('DELETE FROM sf_points WHERE uid = ?').bind(u.uid));
+  } else if (point) {
+    statements.push(ctx.env.DB.prepare(
+      'INSERT INTO sf_points (uid, code, updated_at) VALUES (?, ?, ?)' +
+      ' ON CONFLICT(uid) DO UPDATE SET code = excluded.code, updated_at = excluded.updated_at'
+    ).bind(u.uid, point, nowIso()));
   }
   // The revision records that payout details changed, not what they are.
   await write(ctx, 'user.update', 'user:' + u.uid, pick(u, Object.keys(next)),
@@ -291,6 +302,25 @@ function phoneField(input, current) {
   const s = String(input.phone || '').replace(/[\s\-()]/g, '');
   if (s && !/^\+?\d{8,15}$/.test(s)) throw new HttpError(400, 'that does not look like a phone number');
   return s;
+}
+
+/* The number of an SF pickup point in Hong Kong. One missing from our copy of
+ * SF's list is taken if it has the right shape, since the list lags new
+ * lockers; it is then shown as unlisted, for both sides to check.
+ * undefined = not in this request, '' = remove. */
+function sfPointField(input) {
+  if (!('sf_point' in input)) return undefined;
+  const code = SF.sfCode(input.sf_point);
+  if (!code && String(input.sf_point || '').trim()) throw new HttpError(400, 'no such SF pickup point in Hong Kong');
+  return code;
+}
+
+/** A reader's pickup point with its address, or null. `unlisted`
+ * means it is not on our copy of SF's list, so there is no address to show. */
+async function sfPointOf(env, uid) {
+  const code = await env.DB.prepare('SELECT code FROM sf_points WHERE uid = ?').bind(uid).first('code');
+  if (!code) return null;
+  return SF_BY_CODE.get(code) || { code, unlisted: true };
 }
 
 /* Where the seller is paid: an FPS proxy (mobile, email or FPS ID) and the
@@ -441,7 +471,7 @@ async function getBook(ctx) {
 
 async function copiesFor(env, bookId) {
   const res = await env.DB.prepare(
-    'SELECT c.*, u.name AS owner_name, u.district AS owner_district FROM copies c JOIN users u ON u.uid = c.uid' +
+    'SELECT c.*, u.name AS owner_name FROM copies c JOIN users u ON u.uid = c.uid' +
     " WHERE c.book_id = ? AND c.status IN ('available', 'reserved') AND u.status = 'active'" +
     ' ORDER BY c.status, c.price IS NULL, c.price, c.created_at LIMIT 100'
   ).bind(bookId).all();
@@ -453,15 +483,13 @@ function publicCopy(c) {
     id: c.id,
     book_id: c.book_id,
     uid: c.uid,
-    owner: c.owner_name !== undefined ? { uid: c.uid, name: c.owner_name, district: c.owner_district || '' } : undefined,
+    owner: c.owner_name !== undefined ? { uid: c.uid, name: c.owner_name } : undefined,
     title: c.title,
     authors: c.authors,
     isbn: c.isbn,
     condition: c.condition || '',
     price: c.price,
     currency: c.currency,
-    delivery: c.delivery,
-    district: c.district || '',
     note: c.note || '',
     status: c.status,
     created_at: c.created_at,
@@ -489,12 +517,6 @@ function copyFields(input, current) {
       out.price = Math.round(p * 100) / 100;
     }
   }
-  if (!current || 'delivery' in input) {
-    const v = String(input.delivery || 'both');
-    if (!DELIVERY.has(v)) throw new HttpError(400, 'delivery is post, meet or both');
-    out.delivery = v;
-  }
-  if (!current || 'district' in input) out.district = String(input.district || '').trim().slice(0, 40);
   if (!current || 'note' in input) {
     const n = String(input.note || '').trim();
     if (n.length > 1000) throw new HttpError(400, 'note is too long');
@@ -512,16 +534,15 @@ async function addCopy(ctx, input) {
   await mustTakeOrders(env, user, f.price);
   const id = newId();
   const at = nowIso();
-  const district = f.district || user.district || '';
   await write(ctx, 'copy.add', 'copy:' + id, null, { book_id: bookId, ...f }, [
     env.DB.prepare(
-      'INSERT INTO copies (id, book_id, uid, condition, price, currency, delivery, district, note, status, created_at, updated_at)' +
-      " VALUES (?, ?, ?, ?, ?, 'HKD', ?, ?, ?, 'available', ?, ?)"
-    ).bind(id, bookId, user.uid, f.condition, f.price, f.delivery, district, f.note, at, at),
+      'INSERT INTO copies (id, book_id, uid, condition, price, currency, delivery, note, status, created_at, updated_at)' +
+      " VALUES (?, ?, ?, ?, ?, 'HKD', 'post', ?, 'available', ?, ?)"
+    ).bind(id, bookId, user.uid, f.condition, f.price, f.note, at, at),
   ]);
   const wanters = await env.DB.prepare('SELECT COUNT(*) AS n FROM wants WHERE book_id = ? AND uid <> ?')
     .bind(bookId, user.uid).first('n');
-  return { copy: { id, book_id: bookId, uid: user.uid, ...f, district, status: 'available', created_at: at }, wanted: wanters || 0 };
+  return { copy: { id, book_id: bookId, uid: user.uid, ...f, status: 'available', created_at: at }, wanted: wanters || 0 };
 }
 
 /**
@@ -574,6 +595,14 @@ async function mustTakeOrders(env, seller, price) {
     const payout = await env.DB.prepare('SELECT 1 FROM payout_accounts WHERE uid = ?').bind(seller.uid).first();
     if (!payout) throw new HttpError(409, 'add an FPS ID to your profile first, so you can be paid');
   }
+}
+
+/** A buyer needs somewhere for the book to go, and a phone SF can notify. */
+async function mustReceive(env, buyer) {
+  const point = await sfPointOf(env, buyer.uid);
+  if (!buyer.phone && !point) throw new HttpError(409, 'add a phone number and an SF pickup point to your profile first');
+  if (!buyer.phone) throw new HttpError(409, 'add a phone number to your profile first, so the courier can reach you');
+  if (!point) throw new HttpError(409, 'add an SF pickup point to your profile first');
 }
 
 /**
@@ -787,7 +816,7 @@ async function addRequest(ctx, input) {
   let copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(copyId).first();
   if (!copy || !['available', 'reserved'].includes(copy.status)) throw new HttpError(404, 'that copy is not available');
   if (copy.uid === user.uid) throw new HttpError(400, 'that copy is yours');
-  if (!user.phone) throw new HttpError(409, 'add a phone number to your profile first, so the courier can reach you');
+  await mustReceive(env, user);
   const open = await env.DB.prepare(
     "SELECT id FROM requests WHERE copy_id = ? AND buyer_uid = ? AND status IN ('accepted', 'posted')"
   ).bind(copy.id, user.uid).first();
@@ -914,7 +943,9 @@ async function moveRequest(ctx, id, action) {
 /**
  * One request with its messages. The other side's phone number appears only
  * once the request is accepted, and only to the two people in it: the buyer
- * needs it to arrange a meet-up, the seller to fill in a courier form.
+ * and the seller each fill in a courier form with it. The buyer's 順豐自提點
+ * is shown to the seller only while the order is open, which is when the
+ * parcel has to be addressed.
  */
 async function getRequest(ctx, id) {
   const { env, user } = ctx;
@@ -929,6 +960,8 @@ async function getRequest(ctx, id) {
   ]);
   const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
   const shared = ['accepted', 'posted', 'received'].includes(r.status);
+  const open = ['accepted', 'posted'].includes(r.status);
+  const shipTo = open && (r.seller_uid === user.uid || r.buyer_uid === user.uid) ? await sfPointOf(env, r.buyer_uid) : undefined;
   const side = (u) => ({ ...publicUser(u), phone: shared && u && u.uid !== user.uid ? u.phone || '' : undefined });
   return {
     request: {
@@ -938,6 +971,7 @@ async function getRequest(ctx, id) {
       book,
       buyer: side(buyer),
       seller: side(seller),
+      ship_to: shipTo,
       messages: msgs.results || [],
       payment: publicPayment(payment, r.buyer_uid === user.uid ? 'buyer' : 'seller'),
       pay_online: paymentsEnabled(env) && !!copy && copy.price > 0,
