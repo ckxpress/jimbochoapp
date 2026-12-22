@@ -1,0 +1,40 @@
+# TEMPORARY: measures the database size. Publishes nothing, pushes nothing,
+# reads no secrets. Removed before this branch is merged.
+name: Measure database size (temporary)
+on:
+  push:
+    branches: [claude/project-thread-fdvghi]
+    paths: ['.github/workflows/measure-tmp.yml']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3
+      - run: node tools/ncl-months.test.js
+      - run: npm run 3ook
+      - name: Hong Kong only
+        run: |
+          npm run import -- hkpl-2026 3ook
+          npm run build:db -- --db-url "" | tail -5
+          echo "MEASURED hk-only $(stat -c %s site/data/books.db)"
+      - name: Everything, as the monthly rebuild does it
+        run: |
+          npm run import
+          git diff datasets.json
+          npm run build:db -- --db-url "" | tail -5
+          echo "MEASURED all-before-covers $(stat -c %s site/data/books.db)"
+      - name: With covers
+        run: |
+          npm run covers -- --limit 40000 | tail -20
+          npm run build:db -- --db-url "" | tail -5
+          echo "MEASURED all $(stat -c %s site/data/books.db)"
+          sqlite3 site/data/books.db "SELECT 'MEASURED table', name, sum(pgsize) FROM dbstat GROUP BY name ORDER BY 3 DESC LIMIT 15;" || true
