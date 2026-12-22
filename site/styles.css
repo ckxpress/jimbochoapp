@@ -1,5 +1,9 @@
 /* ---------- tokens ---------- */
 :root {
+  /* Browser-drawn controls (checkboxes, selects, scrollbars) follow this, not
+     the variables below. Without it a visitor whose system is dark but who
+     picked the light theme gets dark boxes that look ticked. */
+  color-scheme: light;
   --bg: #f9f9f9;
   --bg-elev: #ffffff;
   --bg-sunken: #efefef;
@@ -27,6 +31,7 @@
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #131313;
   --bg-elev: #1d1d1d;
   --bg-sunken: #272727;
@@ -46,6 +51,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    color-scheme: dark;
     --bg: #131313;
     --bg-elev: #1d1d1d;
     --bg-sunken: #272727;
