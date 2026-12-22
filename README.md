@@ -222,14 +222,10 @@ Two ways out of that, both working today:
 
 - **匯出 / 匯入 JSON** — a backup the reader controls, which also moves a shelf
   between devices. Importing merges rather than replaces.
-- **分享書架** — a link with the shelf packed into the URL fragment
-  (`#/shelf?s=…`, dataset written once, then registration numbers). Whoever
-  opens it sees that shelf read-only, and can add any of those books to their
-  own. Nothing is uploaded; the link *is* the data.
-
-That share link is as close to a public profile as a static site honestly gets:
-it is a snapshot, not a live profile, and it is unlisted rather than
-discoverable.
+- **分享書架** — until Dec 2026, a link with the shelf packed into the URL
+  fragment (`#/shelf?s=…`). Those links still open, read-only, but the button is
+  now **分享個人主頁** and copies the address of the member's public page,
+  `/@<username>` (docs/usernames.md), which shows the shelf without its prices.
 
 ### Adding real accounts later
 
