@@ -707,7 +707,7 @@
         call('GET', '/api/usernames/' + name, null, false).then(function (d) {
           if (!still()) return;
           submit.disabled = !d.available;
-          status.textContent = d.available ? '可以使用。你的公開頁會是 ' + location.host + '/node/' + name : '此用戶名已被使用。';
+          status.textContent = d.available ? '可以使用。你的公開頁會是 ' + location.host + '/@' + name : '此用戶名已被使用。';
         }, function () {
           if (!still()) return;
           submit.disabled = false; // saving checks again
@@ -1055,7 +1055,7 @@
     }, function (err) { button.disabled = false; handle(err, button.parentNode); });
   }
 
-  /* /node/<username>, and #/u/<uid> from before there were usernames. Either
+  /* /@<username>, and #/u/<uid> from before there were usernames. Either
      may be an old address, so it is changed to the person's current one. */
   function renderUser(box, key) {
     var from = location.href;

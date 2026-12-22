@@ -9,6 +9,7 @@ import worker from './index.js';
 import { resetKeyCache, JWKS_URL } from './auth.js';
 import { fpsRouting } from './pay.js';
 import { COMMUNITY_ROWID_BASE } from './record.js';
+import UserUrl from '../../site/user-url.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -754,18 +755,23 @@ env.OPEN_SIGNUP = '';
   const shell = async () => fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8');
   const open = (p, e) => userPage(new Request('https://justbooks.store' + p), e || env, shell);
   db.exec("UPDATE users SET bio = '</title><b>$&' WHERE uid = 'seller-a'");
-  res = await open('/node/ckxpress');
+  res = await open('/@ckxpress');
   let html = await res.text();
-  check('/node/ckxpress is a page', res.status === 200 && html.includes('(@ckxpress) — 義守書店</title>') &&
-    html.includes('content="https://justbooks.store/node/ckxpress"') && html.includes('likerland.workers.dev' + r.json.user.avatar) &&
+  check('/@ckxpress is a page', res.status === 200 && html.includes('(@ckxpress) — 義守書店</title>') &&
+    html.includes('content="https://justbooks.store/@ckxpress"') && html.includes('likerland.workers.dev' + r.json.user.avatar) &&
     html.includes('noindex') && !html.includes('<b>$&'), res.status);
-  for (const p of ['/node/' + first, '/node/CKXpress', '/node/@ckxpress', '/node/seller-a', '/node/ckxpress/']) {
+  for (const p of ['/@' + first, '/@CKXpress', '/%40ckxpress', '/@seller-a', '/@ckxpress/', '/node/ckxpress', '/node/' + first]) {
     res = await open(p);
-    check(p + ' leads there', res.status === 302 && res.headers.get('location') === 'https://justbooks.store/node/ckxpress', res.status);
+    check(p + ' leads there', res.status === 302 && res.headers.get('location') === 'https://justbooks.store/@ckxpress', res.status);
   }
-  res = await open('/node/nobody-here');
+  for (const [p, name] of [['/@ckxpress', 'ckxpress'], ['/%40ckxpress', 'ckxpress'], ['/node/ckxpress/', 'ckxpress'], ['/@', null], ['/isbn/1', null], ['/', null]]) {
+    check('the app reads ' + p, UserUrl.keyIn(p) === name, UserUrl.keyIn(p));
+  }
+  res = await worker.fetch(new Request('https://justbooks.store/@'), env, {});
+  check('/@ alone goes home', res.status === 301 && res.headers.get('location') === 'https://justbooks.store/', res.status);
+  res = await open('/@nobody-here');
   check('an unknown name is a 404 that opens the app', res.status === 404 && (await res.text()).includes('app.js'), res.status);
-  res = await open('/node/ckxpress', { DB: { prepare() { throw new Error('down'); } } });
+  res = await open('/@ckxpress', { DB: { prepare() { throw new Error('down'); } } });
   check('a database fault is a 503', res.status === 503, res.status);
 
   r = await call('DELETE', '/api/me/avatar', A);
