@@ -261,7 +261,7 @@
       // in, and back here afterwards.
       var needPoint = /SF pickup point/.test(err.message);
       alert(/FPS/.test(err.message)
-        ? '請先在「我的帳戶」填寫手機號碼及 FPS 戶口名稱，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
+        ? '請先在「我的帳戶」填寫手機號碼及收款戶口名稱，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
         : needPoint
           ? '請先在「我的帳戶」' + (/phone/.test(err.message) ? '填寫手機號碼及' : '') + '選擇順豐自提點，賣家會把書寄到那裏。填好後會帶你回到這裏。'
           : '請先在「我的帳戶」填寫手機號碼，方便速遞聯絡。填好後會帶你回到這裏。');
@@ -281,7 +281,7 @@
     else if (/not a valid Hong Kong mobile/.test(msg)) msg = '這不是有效的香港手機號碼（8 位數字，以 4 至 9 開頭）。如果是其他地區的手機，請更改區號。';
     else if (/needs a country code/.test(msg)) msg = '請在手機號碼前面的格子填寫區號，例如 +852。';
     else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼（連區號）、電郵或 FPS 識別碼。';
-    else if (/name on the receiving account/.test(msg)) msg = '請填寫 FPS 戶口名稱。';
+    else if (/name on the receiving account/.test(msg)) msg = '請填寫收款戶口名稱。';
     else if (/payment provider/.test(msg)) msg = '付款服務暫時出錯，請稍後再試。';
     else if (/just bought this copy|not available/.test(msg)) msg = '這本書剛剛被其他書友買了。';
     else if (/cannot take orders/.test(msg)) msg = '這位賣家暫時未能接單。';
@@ -525,6 +525,10 @@
         var tel = splitMobile(u.phone || (paid && !paid.other ? u.payout.fps_id : ''));
         // Paid somewhere other than this mobile, from when there were two
         // fields. It stays so until they tick the box to change it.
+        // The account name is asked for with the first priced listing
+        // (listForm). Here it is only for correcting it, or when something
+        // else was refused for want of it.
+        var askName = payOn && (u.payout || sessionStorage.getItem('market.needPayout'));
         var elsewhere = payOn && paid && (paid.other || paid.code !== tel.code || paid.number !== tel.number);
         var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
@@ -546,10 +550,10 @@
             : '') +
           '<div class="mk-sf" id="mk-sf"></div>' +
           '<label><span>簡介</span><textarea name="bio" maxlength="500" rows="2">' + esc(u.bio) + '</textarea></label>' +
-          (payOn
-            ? '<label><span>FPS 戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名；賣書才需要" value="' +
+          (askName
+            ? '<label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名" value="' +
               esc(u.payout ? u.payout.name : '') + '"></label>' +
-              '<p class="mk-faint">買家經義守書店以 FPS 付款，確認收書後，我們轉賬給你。戶口名稱只有管理員看得到。</p>'
+              '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。</p>'
             : '') +
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
@@ -573,7 +577,7 @@
           change.sf_point = sfPoint();
           // Paid at the mobile, unless they are paid elsewhere and have not
           // asked to change. No account name yet: they are not selling.
-          if (payOn && (u.payout || form.payout_name.value.trim())) {
+          if (askName && (u.payout || form.payout_name.value.trim())) {
             var keep = elsewhere && !(form.payout_switch.checked && change.phone);
             if (!keep || form.payout_name.value.trim() !== u.payout.name) {
               change.payout_fps = keep ? u.payout.fps_id : change.phone;
@@ -1055,7 +1059,7 @@
   }
 
   /* A listing not finished yet: carried from 我的書架 to the book page, and
-     kept while the seller is away adding the phone number or FPS ID that
+     kept while the seller is away adding the phone number that
      listing needs. Without it they came back to a page with no form, and
      what they had typed was gone. */
   var DRAFT = 'market.listDraft';
@@ -1090,24 +1094,43 @@
         Object.keys(CONDITION).map(function (k) { return '<option value="' + k + '">' + CONDITION[k] + '</option>'; }).join('') +
         '</select></label>' +
         '<label><span>備註</span><textarea name="note" rows="2" maxlength="1000" placeholder="例如：有筆記、書腰齊全"></textarea></label>' +
+        // Asked once, by the first book with a price: free books need no payout.
+        '<div id="mk-payee" hidden><label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名"></label>' +
+        '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。書款會以 FPS 轉到你的手機號碼' + (me.phone ? ' ' + esc(me.phone) : '') + '。</p></div>' +
         '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書寄到那裏。</p>' +
         '<button class="btn primary" type="submit">上架</button></form>';
       var form = host.querySelector('#mk-copy');
-      ['price', 'condition', 'note'].forEach(function (k) {
+      ['price', 'condition', 'note', 'payout_name'].forEach(function (k) {
         if (draft && draft[k] !== null && draft[k] !== undefined) form[k].value = draft[k];
       });
+      var payee = form.querySelector('#mk-payee');
+      function needsName() { return payOn && !me.payout && Number(form.price.value) > 0; }
+      function showPayee() {
+        payee.hidden = !needsName();
+        form.payout_name.required = !payee.hidden;
+      }
+      form.price.addEventListener('input', showPayee);
+      showPayee();
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+        var name = form.payout_name.value.trim();
         var fields = {
           price: form.price.value === '' ? null : Number(form.price.value),
           condition: form.condition.value,
           note: form.note.value,
         };
-        call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields)).then(function (d) {
+        // With no phone yet, the listing is refused and they are sent to add
+        // one; the name waits in the draft.
+        var ready = needsName() && me.phone
+          ? call('PATCH', '/api/me', { payout_fps: me.phone, payout_name: name }).then(function (d) { me = d.user; showPayee(); })
+          : Promise.resolve();
+        ready.then(function () {
+          return call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields));
+        }).then(function (d) {
           host.innerHTML = '<p>已上架。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
           setTimeout(function () { location.reload(); }, 1200);
         }, function (err) {
-          if (needsProfile(err) || (err && err.status === 401)) keepDraft(bookId, fields);
+          if (needsProfile(err) || (err && err.status === 401)) keepDraft(bookId, Object.assign({ payout_name: name }, fields));
           handle(err, form);
         });
       });

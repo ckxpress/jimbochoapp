@@ -339,6 +339,13 @@ check('a new phone alone leaves the FPS as it was', r.json.user.payout.fps_id ==
 r = await call('PATCH', '/api/me', A, { payout_fps: '+13812345678', payout_name: 'CHAN TAI MAN' });
 check('a foreign number needs its code set apart', r.status === 400, r);
 await call('PATCH', '/api/me', A, { payout_fps: '98765432', payout_name: 'CHAN TAI MAN' });
+{
+  // What the listing form sends with a seller's first priced book.
+  const before = (await call('GET', '/api/me', A)).json.user;
+  r = await call('PATCH', '/api/me', A, { payout_fps: before.phone, payout_name: 'CHAN TAI MAN' });
+  check('payout details alone leave the rest of the profile', r.status === 200 && r.json.user.name === before.name &&
+    r.json.user.phone === before.phone && r.json.user.payout.fps_id === before.phone, r);
+}
 r = await call('GET', '/api/users/seller-a');
 check('the FPS ID is not public', !JSON.stringify(r.json).includes('98765432'), r.json);
 
