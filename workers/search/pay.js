@@ -20,6 +20,10 @@
 
 const PROD = 'https://api.airwallex.com';
 
+/** The name we ask for on both sides' bank records. The bank still names the
+ *  other party itself: see "The name on bank records" in docs/marketplace.md. */
+export const STATEMENT_NAME = 'Just Books';
+
 export class PayError extends Error {
   constructor(message, status) {
     super(message);
@@ -88,7 +92,7 @@ export function createIntent(env, { requestId, amount, orderId, description }) {
     amount,
     currency: 'HKD',
     merchant_order_id: orderId,
-    descriptor: 'Jimbocho',
+    descriptor: STATEMENT_NAME,
     metadata: description ? { book: String(description).slice(0, 100) } : undefined,
   });
 }

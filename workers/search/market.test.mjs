@@ -285,6 +285,7 @@ env.__fetch = async (url, init) => {
   if (init.headers.authorization !== 'Bearer tok') return new Response('{}', { status: 401 });
   if (u.pathname === '/api/v1/pa/payment_intents/create') {
     aw.creates++;
+    aw.descriptor = bodyIn.descriptor;
     const id = 'int_' + bodyIn.request_id;
     aw.intents[id] = aw.intents[id] || { id, amount: bodyIn.amount, currency: bodyIn.currency, merchant_order_id: bodyIn.merchant_order_id, status: 'REQUIRES_PAYMENT_METHOD' };
     return Response.json(aw.intents[id]);
@@ -373,6 +374,7 @@ check('seller cannot pay', r.status === 403, r);
 
 r = await call('POST', '/api/requests/' + payReq + '/pay', B);
 check('buyer gets an FPS QR', r.status === 200 && /^000201/.test(r.json.qrcode) && r.json.payment.amount === 60 && r.json.payment.status === 'pending', r);
+check('the payment is described as Just Books', aw.descriptor === 'Just Books', aw.descriptor);
 check('buyer does not see the fee split', r.json.payment.fee === undefined, r.json.payment);
 r = await call('POST', '/api/requests/' + payReq + '/pay', B);
 check('a second QR reuses the same intent', r.status === 200 && aw.creates === 1 && Object.keys(aw.intents).length === 1, aw);
@@ -447,6 +449,7 @@ env.AUTO_PAYOUT = '1';
   const row = db.prepare('SELECT status, settled_ref FROM payments WHERE id = ?').get(pid);
   const t = aw.transfers && aw.transfers[aw.transfers.length - 1];
   check('receipt pays the seller automatically', r.status === 200 && row.status === 'paid_out' && row.settled_ref === 'airwallex:tr_payout-' + pid, row);
+  check('the payout reference is Just Books and the whole order id', t && t.reference === 'Just Books ' + rid && t.reference.length <= 35, t && t.reference);
   check('the transfer is the payout, by FPS to the seller', t && t.transfer_amount === 45 && t.transfer_currency === 'HKD' && t.transfer_method === 'LOCAL' &&
     t.beneficiary.bank_details.local_clearing_system === 'FPS' && t.beneficiary.bank_details.account_routing_type1 === 'phone_number' &&
     t.beneficiary.bank_details.account_routing_value1 === '+852-98765432' && t.beneficiary.bank_details.account_name === 'CHAN TAI MAN', t);

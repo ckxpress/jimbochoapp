@@ -23,7 +23,7 @@ import { COLUMNS, sameBookIds, withPaths } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
-import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError } from './pay.js';
+import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
@@ -1417,7 +1417,7 @@ export async function autoPayout(env, paymentId) {
       amount,
       fpsId: pa.fps_id,
       name: pa.name,
-      reference: 'justbooks ' + p.request_id,
+      reference: STATEMENT_NAME + ' ' + p.request_id,
     });
     await env.DB.batch([
       env.DB.prepare("UPDATE payments SET status = 'paid_out', settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = 'payout_due'")
