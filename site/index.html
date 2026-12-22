@@ -16,13 +16,16 @@
     <script>
       // Android draws its own launch screen, the icon in the middle, before any
       // page can. Chrome on Android picks the launcher icon and that screen's
-      // icon separately, by size, so this manifest offers the logo at 332 px
-      // for the launcher and a blank square in the background colour at 512 px
-      // for the launch screen. Other browsers might use the blank one as the
-      // app icon, so they keep the ordinary manifest.
+      // icon separately: the smallest maskable one of at least 83 and 128 dp.
+      // So these manifests offer the logo just big enough for the launcher,
+      // 250 px up to 3x and 332 px up to 4x, and a blank square at 512 px.
+      // The logo sits on the background colour, so if a phone shows it on the
+      // launch screen anyway there is no black disc around it. Other browsers
+      // might use the blank one as the app icon: they keep the ordinary file.
       if (/Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) &&
           !/SamsungBrowser|EdgA|OPR\//.test(navigator.userAgent)) {
-        document.querySelector('link[rel="manifest"]').href = 'site-android.webmanifest';
+        document.querySelector('link[rel="manifest"]').href =
+          devicePixelRatio > 3 ? 'site-android-hd.webmanifest' : 'site-android.webmanifest';
       }
     </script>
 
