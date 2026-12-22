@@ -236,7 +236,11 @@ r = await call('POST', '/api/requests/' + reqId + '/accept', A);
 check('nothing to accept any more', r.status === 409, r);
 
 r = await call('GET', '/api/requests/' + reqId, B);
-check('buyer sees the seller phone', r.json.request.seller.phone === '+852-98765432', r.json.request.seller);
+check('buyer is not sent the seller phone', !('phone' in r.json.request.seller) && !JSON.stringify(r.json).includes('98765432'), r.json.request);
+{
+  const s = await call('GET', '/api/requests/' + r.json.request.id, A);
+  check('seller sees the buyer phone, for the parcel', s.json.request.buyer.phone === '+852-91234567', s.json.request.buyer);
+}
 check('buyer never sees the seller email', !JSON.stringify(r.json).includes('a@example.com'));
 r = await call('GET', '/api/requests/' + reqId, A);
 check('seller sees where to send the book', r.json.request.ship_to.code === SF[0].code, r.json.request.ship_to);

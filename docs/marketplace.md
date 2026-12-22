@@ -26,8 +26,10 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 Buying is direct: there is no seller approval. Pressing 購買 places the
 order (**accepted**) and reserves the copy in one D1 batch, so two buyers
 pressing at once cannot both get it. It then goes **accepted → posted →
-received**, or ends cancelled. Both sides see the other's phone number from
-the start, which a Hong Kong courier needs; email addresses are never shown.
+received**, or ends cancelled. The seller sees the buyer's mobile from
+the start, which SF needs for the parcel. The buyer is not sent the seller's
+(it is also their FPS number); they write through the order's messages. Email
+addresses are never shown.
 
 A buyer needs a phone and a 順豐自提點 (`sf_points` table, `sf_point` on
 `PATCH /api/me`) before ordering. Only the seller sees it, as `ship_to` on the

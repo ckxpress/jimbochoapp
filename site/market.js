@@ -543,7 +543,7 @@
           '<label><span>手機號碼</span><span class="mk-mobile">' +
           '<input name="phone_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(tel.code) + '">' +
           '<input name="phone" type="tel" aria-label="手機號碼" value="' + esc(tel.number) + '"></span></label>' +
-          '<p class="mk-faint">' + (payOn ? '用於 FPS 收款或順豐收貨' : '用於順豐收貨') + '。交易成立後，對方會看到這個號碼。</p>' +
+          '<p class="mk-faint">' + (payOn ? '用於 FPS 收款或順豐收貨' : '用於順豐收貨') + '。買書時，賣家會看到這個號碼，方便寄出；賣書時，我們不會向買家顯示。</p>' +
           (elsewhere
             ? '<div class="mk-elsewhere"><p>你現時的 FPS 收款是 <strong>' + esc(u.payout.fps_id) + '</strong>，與手機號碼不同。</p>' +
               '<label><input type="checkbox" name="payout_switch"> 改用上面的手機號碼收款</label></div>'
@@ -806,7 +806,7 @@
         return '<button class="btn' + (a[2] ? ' primary' : '') + '" type="button" data-act="' + a[0] + '">' + esc(a[1]) + '</button>';
       }).join(' ');
       var guide = {
-        asked: q.role === 'seller' ? '接受後，這本書會為對方預留，雙方可以看到對方的電話。' : '等待對方回覆。',
+        asked: q.role === 'seller' ? '接受後，這本書會為對方預留，你可以看到對方的電話。' : '等待對方回覆。',
         accepted: waitingPay
           ? (q.role === 'buyer'
             ? '請在 30 分鐘內經義守書店以 FPS 付款，否則訂單會自動取消。付款後賣家會寄出，你確認收到後款項才轉給賣家。'
