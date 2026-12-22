@@ -10,7 +10,7 @@
  * Politeness rules, because an install nag is the fastest way to lose someone:
  *   - never when already running installed
  *   - the banner waits for the second visit, and never returns once dismissed
- *   - the top-bar button is always there for anyone who wants it sooner
+ *   - the banner is the only prompt: nothing about installing sits in the menu
  */
 (function () {
   'use strict';
@@ -19,7 +19,6 @@
   var KEY_DISMISSED = 'install-dismissed';
 
   var deferred = null; // the stashed beforeinstallprompt event
-  var btn = null;
   var nudge = null;
 
   /* ---------------- environment ---------------- */
@@ -61,56 +60,21 @@
     });
   }
 
-  /* ---------------- the top-bar button ---------------- */
-
-  function mountButton() {
-    // The menu panel, not the action bar: on a wide screen it lays its
-    // children out inline anyway, and on a narrow one this puts 安裝 inside
-    // the ☰ with the rest.
-    var actions = document.getElementById('menu-panel') || document.querySelector('.topbar-actions');
-    if (!actions || document.getElementById('install-btn')) return;
-
-    btn = document.createElement('button');
-    btn.id = 'install-btn';
-    btn.type = 'button';
-    btn.className = 'btn ghost install-btn';
-    btn.title = '安裝應用程式';
-    btn.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-      '<path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M4 19h16"/></svg>' +
-      '<span>安裝</span>';
-    btn.setAttribute('aria-label', '安裝應用程式');
-    btn.addEventListener('click', function () {
-      install('button');
-    });
-    actions.insertBefore(btn, actions.firstChild);
-  }
-
-  function showButton() {
-    mountButton();
-    if (btn) btn.hidden = false;
-  }
-
-  function hideEverything() {
-    if (btn) btn.hidden = true;
-    closeNudge();
-  }
-
   /* ---------------- installing ---------------- */
 
-  function install(source) {
+  function install() {
     if (deferred) {
       // Chromium: hand over to the browser's own dialog.
       deferred.prompt();
       deferred.userChoice
         .then(function (choice) {
-          if (choice && choice.outcome === 'accepted') hideEverything();
+          if (choice && choice.outcome === 'accepted') closeNudge();
         })
         .catch(function () {})
         .then(function () {
           deferred = null; // single use
         });
-      if (source === 'nudge') closeNudge();
+      closeNudge();
       return;
     }
     openSheet();
@@ -210,7 +174,7 @@
       '<button type="button" class="btn ghost in-x" aria-label="不用了">✕</button>';
 
     nudge.querySelector('.in-go').addEventListener('click', function () {
-      install('nudge');
+      install();
     });
     nudge.querySelector('.in-x').addEventListener('click', function () {
       store(KEY_DISMISSED, '1');
@@ -239,14 +203,13 @@
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault(); // suppress Chrome's own mini-infobar; we ask in our own time
     deferred = e;
-    showButton();
     maybeNudge();
   });
 
   window.addEventListener('appinstalled', function () {
     deferred = null;
     store(KEY_DISMISSED, '1');
-    hideEverything();
+    closeNudge();
   });
 
   function maybeNudge() {
@@ -262,13 +225,12 @@
     var visits = Number(store(KEY_VISITS) || 0) + 1;
     store(KEY_VISITS, String(visits));
 
-    // Safari gets no event, so the button has to be offered outright.
+    // Safari gets no event, so the banner has to be offered outright.
     var p = platform();
     if (p === 'ios' || p === 'mac-safari') {
-      showButton();
       maybeNudge();
     }
-    // Chromium shows its button from the beforeinstallprompt handler above.
+    // Chromium offers its banner from the beforeinstallprompt handler above.
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

@@ -216,8 +216,7 @@
 
         <!-- One set of controls, laid out two ways: an inline row on a wide
              screen, a dropdown behind the ☰ on a narrow one. Same elements
-             either way, so the shelf badge and the install button have only
-             one place to live. -->
+             either way, so the shelf badge has only one place to live. -->
         <div class="topbar-actions">
           <button
             class="btn icon menu-toggle"
@@ -242,7 +241,6 @@
                  what a crawler needs; this is what a reader needs, since the
                  footer sits past the whole results grid. -->
             <a class="btn ghost" href="/browse/">瀏覽</a>
-            <a class="btn ghost" href="#/about">資料說明</a>
             <button class="btn icon" id="theme-toggle" type="button" title="切換主題" aria-label="切換主題">
               <span aria-hidden="true">◐</span>
               <span class="menu-label">切換主題</span>
@@ -315,7 +313,9 @@
     </main>
 
     <footer class="footer">
-      <p id="footer-text"></p>
+      <!-- app.js adds the record count and date around this link. It is here
+           too so the sources stay reachable if the manifest does not load. -->
+      <p id="footer-text"><a href="#/about">資料說明及來源</a></p>
       <!-- The one link out of the app into the crawlable half of the site.
            Without it the 550 scope pages are reachable only from sitemap.xml,
            which search engines treat as a hint rather than a path: a page no

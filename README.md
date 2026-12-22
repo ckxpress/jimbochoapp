@@ -385,8 +385,7 @@ handling:
 
 The nagging is kept in check: nothing is shown when already running installed
 (`display-mode: standalone`), the banner waits for the second visit and never
-returns once dismissed, and the top-bar 安裝 button is always there for anyone
-who wants it sooner.
+returns once dismissed, and there is no install button in the menu.
 
 Two more details worth knowing:
 
