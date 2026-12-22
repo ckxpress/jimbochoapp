@@ -25,6 +25,8 @@ r = searchSfPoints(points, '禾輋村');
 check('村 finds 邨', r.total > 0 && r.points.every((p) => /禾輋/.test(p.address)), top(r));
 r = searchSfPoints(points, '新界沙田大圍美田路30號美林邨美楓樓12樓1203室');
 check('a full home address finds the points nearest it', !r.exact && /美林|美田路/.test(r.points[0].address), top(r));
+r = searchSfPoints(points, '旺角亞皆老街8號朗豪坊辦公大樓30樓');
+check('the area in an address outweighs a chance match elsewhere', r.total >= 5 && r.points.slice(0, 5).every((p) => /旺角/.test(p.address + p.district)), top(r));
 r = searchSfPoints(points, '旺');
 check('one character is too little', r.total === 0, r.total);
 r = searchSfPoints(points, 'zzqqxx');
