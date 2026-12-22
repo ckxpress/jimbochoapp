@@ -18,6 +18,7 @@ import {
   buildCommunityRecord, bookRow, searchText, BOOK_COLUMNS,
   COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
 } from './record.js';
+import { randomDisplayName } from './display-name.js';
 import { sameBookIds } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
@@ -175,7 +176,7 @@ async function authenticate(ctx) {
     const at = nowIso();
     const create = env.DB.prepare(
       'INSERT OR IGNORE INTO users (uid, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(claims.uid, claims.email, defaultName(claims.email), role, 'active', at, at);
+    ).bind(claims.uid, claims.email, randomDisplayName(), role, 'active', at, at);
     if (role === 'admin' || String(env.OPEN_SIGNUP || '') === '1') {
       await create.run();
     } else {
@@ -248,10 +249,6 @@ async function dropInvite(ctx, code) {
   await ctx.env.DB.prepare('DELETE FROM invites WHERE code = ? AND inviter_uid = ? AND used_by IS NULL')
     .bind(code, ctx.user.uid).run();
   return myInvites(ctx);
-}
-
-function defaultName(email) {
-  return String(email || '').split('@')[0].slice(0, 40) || '書友';
 }
 
 function isAdmin(user) {

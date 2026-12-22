@@ -9,7 +9,10 @@ A member's public page is `justbooks.store/node/<username>`. The design is
 - 5 to 20 of `a-z 0-9 - _`, never case-sensitive. A few names that would pass
   for the shop (`admin`, `justbooks`…) are refused. The rules are in
   `site/user-url.js`, shared by the browser and the Worker.
-- The display name is separate, need not be unique, and can change any time.
+- The display name is separate, need not be unique, and can change any time. It
+  starts as a Hong Kong place and something from nature, such as 旺角的極光
+  (`workers/search/display-name.js`). Until 23 Dec 2026 it started as the first
+  part of the email address; members from then keep the name they had.
 - A picture is optional. The browser crops it to a 256 px square JPEG, so the
   original, and any location in it, is never uploaded.
 

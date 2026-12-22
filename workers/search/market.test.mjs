@@ -144,7 +144,9 @@ r = await call('GET', '/api/me', A.slice(0, -4) + 'AAAA');
 check('tampered signature → 401', r.status === 401, r);
 
 r = await call('GET', '/api/me', A);
-check('first sign-in creates the account', r.status === 200 && r.json.user.uid === 'seller-a' && r.json.user.name === 'a', r);
+check('first sign-in creates the account', r.status === 200 && r.json.user.uid === 'seller-a' && r.json.user.email === 'a@example.com', r);
+const nameA = r.json.user.name;
+check('with a display name that is not from the email', /^[\u4e00-\u9fff]+的[\u4e00-\u9fff]+$/.test(nameA), nameA);
 check('keys fetched once and cached', keyFetches === 1, keyFetches);
 
 r = await call('OPTIONS', '/api/me');
@@ -198,7 +200,7 @@ check('want a registry book', r.status === 200, r);
 
 r = await call('GET', '/api/copies?book=' + encodeURIComponent(bookId));
 check('anyone sees who has a copy, without email or phone',
-  r.status === 200 && r.json.copies.length === 1 && r.json.copies[0].owner.name === 'a' &&
+  r.status === 200 && r.json.copies.length === 1 && r.json.copies[0].owner.name === nameA &&
   !JSON.stringify(r.json).includes('a@example.com'), r);
 
 r = await call('POST', '/api/requests', B, { copy_id: copyId, message: '想要！' });
