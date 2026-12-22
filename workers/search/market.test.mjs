@@ -752,18 +752,18 @@ env.OPEN_SIGNUP = '';
   const shell = async () => fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8');
   const open = (p, e) => userPage(new Request('https://justbooks.store' + p), e || env, shell);
   db.exec("UPDATE users SET bio = '</title><b>$&' WHERE uid = 'seller-a'");
-  res = await open('/user/ckxpress');
+  res = await open('/node/ckxpress');
   let html = await res.text();
-  check('/user/ckxpress is a page', res.status === 200 && html.includes('(@ckxpress) — 義守書店</title>') &&
-    html.includes('content="https://justbooks.store/user/ckxpress"') && html.includes('likerland.workers.dev' + r.json.user.avatar) &&
+  check('/node/ckxpress is a page', res.status === 200 && html.includes('(@ckxpress) — 義守書店</title>') &&
+    html.includes('content="https://justbooks.store/node/ckxpress"') && html.includes('likerland.workers.dev' + r.json.user.avatar) &&
     html.includes('noindex') && !html.includes('<b>$&'), res.status);
-  for (const p of ['/user/' + first, '/user/CKXpress', '/user/@ckxpress', '/user/seller-a', '/user/ckxpress/']) {
+  for (const p of ['/node/' + first, '/node/CKXpress', '/node/@ckxpress', '/node/seller-a', '/node/ckxpress/']) {
     res = await open(p);
-    check(p + ' leads there', res.status === 302 && res.headers.get('location') === 'https://justbooks.store/user/ckxpress', res.status);
+    check(p + ' leads there', res.status === 302 && res.headers.get('location') === 'https://justbooks.store/node/ckxpress', res.status);
   }
-  res = await open('/user/nobody-here');
+  res = await open('/node/nobody-here');
   check('an unknown name is a 404 that opens the app', res.status === 404 && (await res.text()).includes('app.js'), res.status);
-  res = await open('/user/ckxpress', { DB: { prepare() { throw new Error('down'); } } });
+  res = await open('/node/ckxpress', { DB: { prepare() { throw new Error('down'); } } });
   check('a database fault is a 503', res.status === 503, res.status);
 
   r = await call('DELETE', '/api/me/avatar', A);

@@ -94,11 +94,11 @@ function send(res, status, body) {
 
 /** Handles the request, or returns false so the static server can have it. */
 function handle(req, res, url) {
-  if (/^\/(isbn|book|user)\//.test(url.pathname)) {
+  if (/^\/(isbn|book|node)\//.test(url.pathname)) {
     // The page the Worker writes in production, around the local index.html.
     const shell = () => fs.promises.readFile(path.join(__dirname, '..', '..', 'site', 'index.html'), 'utf8');
     import('../../workers/search/page.js')
-      .then((P) => (url.pathname.startsWith('/user/') ? P.userPage : P.bookPage)(new Request('http://localhost' + req.url), devEnv(), shell))
+      .then((P) => (url.pathname.startsWith('/node/') ? P.userPage : P.bookPage)(new Request('http://localhost' + req.url), devEnv(), shell))
       .then(async (out) => {
         const headers = Object.fromEntries(out.headers);
         if (headers.location) headers.location = headers.location.replace(/^https:\/\/[^/]+/, '');

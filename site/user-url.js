@@ -1,5 +1,5 @@
 /**
- * Usernames and the address of a reader's public page, /user/<username>.
+ * Usernames and the address of a reader's public page, /node/<username>.
  *
  * Shared by the browser and the Worker, so both say the same thing about
  * which names are allowed. The rules are 3ook.com's: 5 to 20 of a-z 0-9 - _.
@@ -30,12 +30,12 @@
   /** The address of a person's page. Someone the API gave no username for
    * still has the address from before Dec 2026. */
   function href(user) {
-    return user.username ? '/user/' + user.username : '/#/u/' + encodeURIComponent(user.uid);
+    return user.username ? '/node/' + user.username : '/#/u/' + encodeURIComponent(user.uid);
   }
 
   /** The username in an address, still encoded, or null if it is not one. */
   function keyIn(pathname) {
-    var m = /^\/user\/([^/]+)\/?$/.exec(pathname);
+    var m = /^\/node\/([^/]+)\/?$/.exec(pathname);
     return m ? m[1] : null;
   }
 

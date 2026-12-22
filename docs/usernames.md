@@ -1,6 +1,6 @@
 # Usernames and public pages
 
-A member's public page is `justbooks.store/user/<username>`. The design is
+A member's public page is `justbooks.store/node/<username>`. The design is
 3ook.com's:
 
 - Everyone gets a random username on joining: six letters.
@@ -24,7 +24,7 @@ As for books ([book-urls.md](book-urls.md)), GitHub Pages has no file for these
 addresses, so the API Worker answers them. That needs a route, added once:
 
 > justbooks.store → Workers Routes → Add route
-> Route `justbooks.store/user/*`, Worker `jimbocho-search`
+> Route `justbooks.store/node/*`, Worker `jimbocho-search`
 
 Without it GitHub Pages answers with `404.html`, which is the app: the page
 still opens, but with status 404 and no name or picture when the link is shared.
@@ -34,7 +34,7 @@ engines may list them. Remove it in `userPage()` (`workers/search/page.js`).
 
 ## Other addresses
 
-`/#/u/<uid>`, the address until Dec 2026, `/user/<uid>`, a first username and
+`/#/u/<uid>`, the address until Dec 2026, `/node/<uid>`, a first username and
 capitals all lead to the current address.
 
 Test: `npm run test:market`.

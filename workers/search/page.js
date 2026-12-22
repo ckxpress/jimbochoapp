@@ -9,7 +9,7 @@
  * data for search engines, and the record itself, so the app draws the page
  * without asking for it again.
  *
- * justbooks.store/user/<username> is done the same way (docs/usernames.md).
+ * justbooks.store/node/<username> is done the same way (docs/usernames.md).
  */
 import BookUrl from '../../site/book-url.js';
 import UserUrl from '../../site/user-url.js';
@@ -62,7 +62,7 @@ export async function bookPage(request, env, shell = siteShell) {
 }
 
 /**
- * /user/<username>. An earlier username, a uid or capitals move to the
+ * /node/<username>. An earlier username, a uid or capitals move to the
  * current address, for five minutes at a time: someone may be about to use
  * their one change. Kept out of search engines: members gave their names to
  * other readers, and were never asked about Google.
@@ -70,7 +70,7 @@ export async function bookPage(request, env, shell = siteShell) {
 export async function userPage(request, env, shell = siteShell) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
   const url = new URL(request.url);
-  let key = url.pathname.replace(/^\/user\/?/, '').replace(/\/$/, '');
+  let key = url.pathname.replace(/^\/node\/?/, '').replace(/\/$/, '');
   try { key = decodeURIComponent(key); } catch (err) { /* no such person */ }
   if (!key) return redirect('/');
 
