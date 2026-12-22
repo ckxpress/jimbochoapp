@@ -1106,11 +1106,10 @@
         (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
         '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
         (u.bio ? '<p>' + esc(u.bio) + '</p>' : '') +
-        '<h2 class="section-title">可索取的書（' + d.copies.length + '）</h2>' +
-        (d.copies.length ? '<ul class="mk-list">' + d.copies.map(function (c) {
+        (d.copies.length ? '<h2 class="section-title">上架中的書（' + d.copies.length + '）</h2><ul class="mk-list">' + d.copies.map(function (c) {
           return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
             esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">目前沒有。</p>') +
+        }).join('') + '</ul>' : '') +
         (d.shelf ? '<h2 class="section-title">書架（' + d.shelf + '）</h2><div id="mk-shelf"></div>' +
           '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>' : '');
       if (d.shelf) renderUserShelf(box, u.uid);
