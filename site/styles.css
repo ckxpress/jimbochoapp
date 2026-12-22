@@ -363,9 +363,15 @@ a {
 }
 .sidebar-head {
   display: flex;
-  justify-content: space-between;
   align-items: baseline;
   margin-bottom: 10px;
+  font-size: 13px;
+}
+.sidebar-reset {
+  color: var(--text-faint);
+}
+.sidebar-browse {
+  margin-left: auto;
 }
 .sidebar h2 {
   font: 600 12px/1 var(--sans);
