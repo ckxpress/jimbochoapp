@@ -24,12 +24,12 @@ and the Worker to anyone new. Pictures are in `avatars`, served from
 ## The Cloudflare route
 
 As for books ([book-urls.md](book-urls.md)), GitHub Pages has no file for these
-addresses, so the API Worker answers them. That needs two routes, added once:
+addresses, so the API Worker answers them. That needs a route, added once:
 
 > justbooks.store → Workers Routes → Add route
-> Routes `justbooks.store/@*` and `justbooks.store/node/*`, Worker `jimbocho-search`
+> Route `justbooks.store/@*`, Worker `jimbocho-search`
 
-Without them GitHub Pages answers with `404.html`, which is the app: the page
+Without it GitHub Pages answers with `404.html`, which is the app: the page
 still opens, but with status 404 and no name or picture when the link is shared.
 
 The pages are marked `noindex`: members have not been asked whether search
@@ -37,8 +37,7 @@ engines may list them. Remove it in `userPage()` (`workers/search/page.js`).
 
 ## Other addresses
 
-`/#/u/<uid>`, the address until Dec 2026, a first username, capitals, and
-`/node/<username>`, the address for a few hours on 22 Dec 2026, all lead to the
-current one. Keep the `/node/*` route for that.
+`/#/u/<uid>`, the address until Dec 2026, a first username and capitals
+all lead to the current one.
 
 Test: `npm run test:market`.
