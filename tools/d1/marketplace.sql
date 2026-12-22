@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS book_numbers (
   id TEXT NOT NULL UNIQUE    -- books.id
 );
 
--- Usernames: /node/<username>. Everyone gets a random one on joining (seq 0:
+-- Usernames: /@<username>. Everyone gets a random one on joining (seq 0:
 -- six letters, without the i, l and o that look like digits, as on 3ook.com)
 -- and may choose their own once (seq 1). The highest seq is the current one.
 -- Rows are never deleted: the first name keeps leading to its owner and
