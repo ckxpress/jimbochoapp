@@ -503,6 +503,14 @@
 
   window.Nav = { go: go, here: here, rename: rename };
 
+  /** A grid of book cards, for site/market.js. Returns how to add the API's rows to it. */
+  window.BookGrid = function (host) {
+    host.className = 'grid' + (state.view === 'list' ? ' list' : '');
+    return function (rows) {
+      rows.forEach(function (row) { host.appendChild(card(mapSqlRow(row), [])); });
+    };
+  };
+
   function readRoute() {
     // A book's or a reader's page has no filters of its own. Keep the ones
     // in use, so that 返回搜尋結果 leads back to them.
@@ -4451,7 +4459,8 @@
           '</div>' +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
-              '書架上的書和標價不會自動上架；要賣或送出，請按書下面的「上架出售」。</p>'
+              '書架上的書和標價不會自動上架；要賣或送出，請按書下面的「上架出售」。</p>' +
+              '<p class="shelf-note">書架會顯示在你的公開頁，但不包括你記下的標價。可在<a href="#/me">我的帳戶</a>設為不公開。</p>'
             : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
       );
     } else {

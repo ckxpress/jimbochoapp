@@ -572,6 +572,10 @@
               '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。</p>'
             : '') +
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
+          '<h2 class="section-title">書架</h2>' +
+          '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
+          ' 在公開頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
+          '<p class="mk-faint">其他人只會看到有甚麼書，看不到你記下的標價。關閉後，你上架的書仍會顯示。</p>' +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我上架的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
@@ -583,6 +587,20 @@
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
         renderIdentity(box);
+        var shelfSwitch = box.querySelector('#mk-shelf-public');
+        shelfSwitch.addEventListener('change', function () {
+          var status = box.querySelector('#mk-shelf-status');
+          shelfSwitch.disabled = true;
+          status.textContent = '儲存中…';
+          call('PATCH', '/api/me', { shelf_private: !shelfSwitch.checked }).then(function (d) {
+            me = u = d.user;
+            status.textContent = u.shelf_private ? '已儲存，書架不公開' : '已儲存，書架公開';
+          }, function (err) {
+            shelfSwitch.checked = !shelfSwitch.checked;
+            status.textContent = '';
+            handle(err, shelfSwitch.parentNode.parentNode);
+          }).then(function () { shelfSwitch.disabled = false; });
+        });
         box.querySelector('#mk-signout').addEventListener('click', signOut);
         var form = box.querySelector('#mk-profile');
         var sfPoint = pointPicker(box.querySelector('#mk-sf'), u.sf_point);
@@ -1072,11 +1090,36 @@
         (d.copies.length ? '<ul class="mk-list">' + d.copies.map(function (c) {
           return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
             esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">目前沒有。</p>');
+        }).join('') + '</ul>' : '<p class="mk-faint">目前沒有。</p>') +
+        (d.shelf ? '<h2 class="section-title">書架（' + d.shelf + '）</h2><div id="mk-shelf"></div>' +
+          '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>' : '');
+      if (d.shelf) renderUserShelf(box, u.uid);
     }, function (err) {
       if (err && err.status === 404) box.innerHTML = '<h1>找不到這位書友</h1><p><a href="#/">返回全部書刊</a></p>';
       else handle(err, box);
     });
+  }
+
+  function renderUserShelf(box, uid) {
+    var host = box.querySelector('#mk-shelf');
+    var more = box.querySelector('#mk-shelf-more');
+    var add = window.BookGrid(host);
+    var shown = 0;
+    function load() {
+      more.disabled = true;
+      call('GET', '/api/users/' + encodeURIComponent(uid) + '/shelf?offset=' + shown, null, false).then(function (d) {
+        add(d.rows);
+        shown += d.rows.length;
+        more.hidden = !d.rows.length || shown >= d.total;
+        more.disabled = false;
+      }, function () {
+        // Below everything else on the page, so say it here.
+        more.textContent = '載入不到，再試一次';
+        more.hidden = more.disabled = false;
+      });
+    }
+    more.addEventListener('click', function () { more.textContent = '顯示更多'; load(); });
+    load();
   }
 
   function renderAdd(box) {
