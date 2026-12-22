@@ -119,18 +119,63 @@ self.addEventListener('fetch', function (event) {
   if (req.headers.has('range')) return;
 
   if (req.mode === 'navigate') {
-    event.respondWith(
-      networkFirst(req).catch(function () {
-        return caches.match('./', { ignoreSearch: true }).then(function (hit) {
-          return hit || caches.match('index.html');
-        });
-      })
-    );
+    var page = networkFirst(req).catch(cachedHome);
+    event.respondWith(isHome(url) ? splashFirst(page) : page);
     return;
   }
 
   event.respondWith(networkFirst(req, mustBeFresh(url)));
 });
+
+function cachedHome() {
+  return caches.match('./', { ignoreSearch: true }).then(function (hit) {
+    return hit || caches.match('index.html');
+  });
+}
+
+function isHome(url) {
+  return url.href.split(/[?#]/)[0].replace(/index\.html$/, '') === self.registration.scope;
+}
+
+/* index.html up to here is the head and the loading screen, nothing else. */
+var SPLASH_END = '</div><!-- /splash -->';
+
+/**
+ * The one exception to network-first: the loading screen. On Android the
+ * launch screen, with the logo on it, stays up until the page paints, and
+ * waiting for the network before that made it stay a round trip or two longer.
+ *
+ * So the top of the page, to the end of #splash, is sent from the cache at
+ * once, and everything after it still comes from `page` as before. At worst a
+ * reader sees the previous deploy's loading screen once. If either half has no
+ * marker, the page is simply served whole.
+ */
+function splashFirst(page) {
+  return cachedHome()
+    .then(function (hit) { return hit ? hit.text() : ''; })
+    .catch(function () { return ''; })
+    .then(function (cached) {
+      var end = cached.indexOf(SPLASH_END);
+      if (end < 0 || typeof ReadableStream !== 'function') return page;
+      end += SPLASH_END.length;
+
+      var utf8 = new TextEncoder();
+      var body = new ReadableStream({
+        start: function (out) {
+          out.enqueue(utf8.encode(cached.slice(0, end)));
+          return page
+            .then(function (res) { return res && res.ok ? res.text() : cached; })
+            .catch(function () { return cached; })
+            .then(function (html) {
+              var from = html.indexOf(SPLASH_END);
+              out.enqueue(utf8.encode(from < 0 ? cached.slice(end) : html.slice(from + SPLASH_END.length)));
+              out.close();
+            });
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    });
+}
 
 /**
  * Network, with the cache as the safety net.
