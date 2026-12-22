@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { download, decode } = require('./lib/fetch');
+const { nclSources } = require('./lib/ncl-months');
 
 const ROOT = path.join(__dirname, '..');
 const REGISTRY = path.join(ROOT, 'datasets.json');
@@ -72,7 +73,7 @@ async function main() {
   }
 
   if (args.options['add-ncl-year']) {
-    const dataset = await nclYearDataset(args.options['add-ncl-year']);
+    const dataset = await nclYearDataset(args.options['add-ncl-year'], registry);
     upsertDataset(registry, dataset);
     writeRegistry(registry);
     console.log('Registered dataset "' + dataset.id + '" in datasets.json');
@@ -106,6 +107,7 @@ async function main() {
 
 async function importDatasets(registry, ids, args) {
   const manifest = readManifest();
+  await refreshNclAddresses(registry, ids);
 
   for (const id of ids) {
     const dataset = registry.datasets.find((d) => d.id === id);
@@ -489,9 +491,10 @@ function hkplYearDataset(yearArg) {
  * So: ask the API for the months it knows, and fall back to the predictable
  * form for any month of the year it no longer lists. The resolved addresses are
  * written into datasets.json, which is what makes a re-import reproducible once
- * a month has aged out of the catalogue.
+ * a month has aged out of the catalogue. Every import refreshes them; see
+ * refreshNclAddresses.
  */
-async function nclYearDataset(yearArg) {
+async function nclYearDataset(yearArg, registry) {
   const year = Number(String(yearArg).trim());
   if (!/^\d{4}$/.test(String(year))) throw new Error('--add-ncl-year expects a 4-digit year');
   if (year < NCL_FIRST_YEAR) {
@@ -500,29 +503,8 @@ async function nclYearDataset(yearArg) {
     );
   }
 
-  const listed = await nclListedMonths();
-  const now = new Date();
-  const sources = [];
-
-  for (let month = 1; month <= 12; month++) {
-    const key = year + '-' + String(month).padStart(2, '0');
-    // Months that have not started yet are left out entirely, rather than
-    // registered and then reported missing on every future import.
-    if (Date.UTC(year, month - 1, 1) > now.getTime()) continue;
-
-    const stamp = String(year) + String(month).padStart(2, '0');
-    const predictable = 'https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/' + stamp + '_isbn.csv';
-    const fromApi = listed.get(key);
-
-    sources.push({
-      url: fromApi || predictable,
-      // Either address may be the live one; try both before calling it missing.
-      altUrls: fromApi && fromApi !== predictable ? [predictable] : [],
-      label: key,
-      language: '',
-      period: key,
-    });
-  }
+  const existing = registry.datasets.find((d) => d.id === 'ncl-' + year);
+  const sources = nclSources(year, await nclListedMonths(), existing && existing.sources, new Date());
 
   if (!sources.length) throw new Error('No months of ' + year + ' have begun yet.');
 
@@ -544,6 +526,27 @@ async function nclYearDataset(yearArg) {
     year: year,
     sources: sources,
   };
+}
+
+/**
+ * Re-reads the Taiwan addresses before importing, because a month registered
+ * before it was published holds a guessed address that 404s for ever. October
+ * and November 2026 were both skipped that way after they had come out.
+ */
+async function refreshNclAddresses(registry, ids) {
+  const datasets = registry.datasets.filter((d) => d.adapter === 'ncl-isbn' && ids.includes(d.id));
+  if (!datasets.length) return;
+
+  const listed = await nclListedMonths();
+  let changed = false;
+  for (const dataset of datasets) {
+    const sources = nclSources(dataset.year, listed, dataset.sources, new Date());
+    if (JSON.stringify(sources) === JSON.stringify(dataset.sources)) continue;
+    dataset.sources = sources;
+    changed = true;
+    console.log('  ' + dataset.id + ': addresses updated from data.gov.tw');
+  }
+  if (changed) writeRegistry(registry);
 }
 
 /**

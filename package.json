@@ -17,6 +17,7 @@
     "test:worker": "node workers/search/meter.test.mjs",
     "test:market": "node --no-warnings workers/search/market.test.mjs",
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js",
+    "test:ncl": "node tools/ncl-months.test.js",
     "test:covers": "node tools/resolve-covers.test.js",
     "scan:accuracy": "node tools/scan-accuracy.js",
     "status": "node tools/status.js",
