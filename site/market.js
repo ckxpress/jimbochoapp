@@ -237,6 +237,7 @@
       me = d.user;
       payOn = !!d.payments;
       localStorage.removeItem(INVITE); // a member now; the invite is spent
+      updateMenu();
       return me;
     });
   }
@@ -331,9 +332,19 @@
   function updateMenu() {
     var link = document.getElementById('market-link');
     if (!link) return;
-    link.hidden = !ENABLED;
-    link.textContent = signedIn() ? '我的帳戶' : '登入';
-    link.href = signedIn() ? '#/me' : '#/signin';
+    var member = ENABLED && signedIn();
+    link.hidden = !ENABLED || member;
+    // The member's own picture, or the plain figure until it is known. Only
+    // touched when it changes, as this runs on every token refresh too.
+    var account = document.getElementById('account-link');
+    var picture = member ? face(me) : '';
+    account.hidden = !member;
+    if (account.dataset.picture !== picture) {
+      account.dataset.picture = picture;
+      account.innerHTML = picture;
+    }
+    // Signing in or out decides whether the reader's own theme applies.
+    if (window.Theme) Theme.apply();
   }
 
   /* ---------------------------------------------------------------- views */
@@ -576,6 +587,13 @@
           '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
           ' 在公開頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
           '<p class="mk-faint">其他人只會看到有甚麼書，看不到你記下的標價。關閉後，你上架的書仍會顯示。</p>' +
+          '<h2 class="section-title">外觀</h2>' +
+          '<div class="mk-theme" id="mk-theme" role="radiogroup" aria-label="外觀">' +
+          [['', '跟隨裝置'], ['light', '淺色'], ['dark', '深色']].map(function (t) {
+            return '<label class="mk-switch"><input type="radio" name="theme" value="' + t[0] + '"' +
+              (Theme.get() === t[0] ? ' checked' : '') + '> ' + t[1] + '</label>';
+          }).join('') + '</div>' +
+          '<p class="mk-faint">只適用於這部裝置。</p>' +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我上架的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
@@ -601,6 +619,7 @@
             handle(err, shelfSwitch.parentNode.parentNode);
           }).then(function () { shelfSwitch.disabled = false; });
         });
+        box.querySelector('#mk-theme').addEventListener('change', function (e) { Theme.set(e.target.value); });
         box.querySelector('#mk-signout').addEventListener('click', signOut);
         var form = box.querySelector('#mk-profile');
         var sfPoint = pointPicker(box.querySelector('#mk-sf'), u.sf_point);
@@ -668,6 +687,7 @@
   function renderIdentity(box) {
     var host = box.querySelector('#mk-identity');
     var u = me;
+    updateMenu(); // the same picture is in the top bar
     box.querySelector('#mk-public').href = UserUrl.href(u);
     host.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div>' +
       '<strong>' + esc(u.name) + '</strong>' +

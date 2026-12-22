@@ -72,7 +72,7 @@ active filters, so options never lead to zero results.
 each book has a permalink — both are shareable and survive a reload.
 A book's is `/isbn/<isbn>`; see [docs/book-urls.md](docs/book-urls.md).
 
-Also: light/dark themes, `/` to focus search, keyboard and screen-reader
+Also: light/dark themes (following the device, or chosen in 我的帳戶), `/` to focus search, keyboard and screen-reader
 friendly, works down to phone width.
 
 ## The metadata

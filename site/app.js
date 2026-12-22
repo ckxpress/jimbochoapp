@@ -135,7 +135,7 @@
   /* ---------------- boot ---------------- */
 
   function init() {
-    applyTheme(localStorage.getItem('theme'));
+    applyTheme();
     el.sort.value = state.sort;
     setViewButtons();
     wireEvents();
@@ -387,13 +387,6 @@
     initMenu();
     initSearchPlaceholder();
     initCountPlacement();
-
-    document.getElementById('theme-toggle').addEventListener('click', function () {
-      var current = document.documentElement.getAttribute('data-theme');
-      var next = current === 'dark' ? 'light' : current === 'light' ? '' : prefersDark() ? 'light' : 'dark';
-      localStorage.setItem('theme', next);
-      applyTheme(next);
-    });
 
     document.addEventListener('keydown', function (e) {
       if (e.key === '/' && document.activeElement !== el.q && !/input|textarea|select/i.test(document.activeElement.tagName)) {
@@ -5019,8 +5012,8 @@
       setOpen(!panel.classList.contains('open'));
     });
 
-    // Anything chosen inside closes it — the theme toggle included, since
-    // leaving the menu hanging over the page after a tap feels broken.
+    // Anything chosen inside closes it: leaving the menu hanging over the
+    // page after a tap feels broken.
     panel.addEventListener('click', function (e) {
       if (e.target.closest('a, button')) setOpen(false);
     });
@@ -5043,11 +5036,28 @@
     });
   }
 
-  function prefersDark() {
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  /**
+   * 'light', 'dark', or '' to follow the device. Chosen in 我的帳戶, so it
+   * only counts while signed in: a signed-out reader has no way to reach the
+   * setting, and must not be left in a theme they cannot change.
+   */
+  function chosenTheme() {
+    if (!(window.Market && Market.account())) return '';
+    var theme = localStorage.getItem('theme');
+    return theme === 'dark' || theme === 'light' ? theme : '';
   }
 
-  function applyTheme(theme) {
+  window.Theme = {
+    get: chosenTheme,
+    set: function (theme) {
+      localStorage.setItem('theme', theme);
+      applyTheme();
+    },
+    apply: applyTheme,
+  };
+
+  function applyTheme() {
+    var theme = chosenTheme();
     if (theme === 'dark' || theme === 'light') document.documentElement.setAttribute('data-theme', theme);
     else document.documentElement.removeAttribute('data-theme');
     syncThemeColor(theme);
@@ -5072,7 +5082,7 @@
     // The loading screen is dark in either theme; it asks again when it ends.
     if (document.documentElement.classList.contains('splash')) {
       document.addEventListener('splashend', function () {
-        syncThemeColor(localStorage.getItem('theme'));
+        syncThemeColor(chosenTheme());
       }, { once: true });
       return;
     }
