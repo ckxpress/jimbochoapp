@@ -806,7 +806,7 @@
 
   function wantRow(w) {
     return '<li>' + bookLink(w.book_id, w.title) +
-      (w.available ? ' <span class="mk-tag mk-good">' + w.available + ' 本可索取</span>' : '') +
+      (w.available ? ' <span class="mk-tag mk-good">' + w.available + ' 本上架中</span>' : '') +
       '<div class="mk-faint">' + (w.max_price !== null && w.max_price !== undefined ? '預算 ' + esc(price(w.max_price)) : '不限預算') + '</div>' +
       '<button class="linkish" type="button" data-unwant="' + esc(w.book_id) + '">移除</button></li>';
   }
