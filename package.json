@@ -22,6 +22,7 @@
     "test:ncl": "node tools/ncl-months.test.js",
     "test:covers": "node tools/resolve-covers.test.js",
     "scan:accuracy": "node tools/scan-accuracy.js",
+    "splash": "node tools/build-splash.js",
     "status": "node tools/status.js",
     "pages": "node tools/build-pages.js"
   },
