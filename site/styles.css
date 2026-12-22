@@ -2070,7 +2070,22 @@ a.tag-link:focus-visible {
   width: 100%;
   box-sizing: border-box;
 }
-.mk-fps {
+.mk-elsewhere {
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-elev);
+}
+.mk-elsewhere p {
+  margin: 0 0 6px;
+}
+.mk-form .mk-elsewhere label {
+  grid-template-columns: auto 1fr;
+}
+.mk-form .mk-elsewhere input {
+  width: auto;
+}
+.mk-mobile {
   display: grid;
   grid-template-columns: 5em 1fr;
   gap: 8px;

@@ -261,10 +261,12 @@
       // in, and back here afterwards.
       var needPoint = /SF pickup point/.test(err.message);
       alert(/FPS/.test(err.message)
-        ? '請先在「我的帳戶」填寫收款 FPS，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
+        ? '請先在「我的帳戶」填寫手機號碼及 FPS 戶口名稱，買家付款後我們會轉賬給你。填好後會帶你回到這裏。'
         : needPoint
-          ? '請先在「我的帳戶」' + (/phone/.test(err.message) ? '填寫電話號碼及' : '') + '選擇順豐自提點，賣家會把書寄到那裏。填好後會帶你回到這裏。'
-          : '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。填好後會帶你回到這裏。');
+          ? '請先在「我的帳戶」' + (/phone/.test(err.message) ? '填寫手機號碼及' : '') + '選擇順豐自提點，賣家會把書寄到那裏。填好後會帶你回到這裏。'
+          : '請先在「我的帳戶」填寫手機號碼，方便速遞聯絡。填好後會帶你回到這裏。');
+      if (/FPS/.test(err.message)) sessionStorage.setItem('market.needPayout', '1');
+      else sessionStorage.removeItem('market.needPayout');
       if (needPoint) sessionStorage.setItem('market.needPoint', '1');
       else sessionStorage.removeItem('market.needPoint');
       sessionStorage.setItem('market.after', location.hash);
@@ -272,13 +274,14 @@
       return;
     }
     var msg = String((err && err.message) || err);
-    if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫電話號碼，方便速遞聯絡。';
+    if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫手機號碼，方便速遞聯絡。';
     else if (/no such SF pickup point/.test(msg)) msg = '找不到這個順豐自提點，請重新搜尋並選擇。';
     else if (/waiting for the buyer to pay/.test(msg)) msg = '買家付款後才可以寄出。';
     else if (/pay for the book first/.test(msg)) msg = '請先付款。';
-    else if (/not a valid Hong Kong mobile/.test(msg)) msg = '收款 FPS 不是有效的香港手機號碼（8 位數字，以 4 至 9 開頭）。如果是 FPS 識別碼，請清空區號；如果是其他地區的手機，請更改區號。';
+    else if (/not a valid Hong Kong mobile/.test(msg)) msg = '這不是有效的香港手機號碼（8 位數字，以 4 至 9 開頭）。如果是其他地區的手機，請更改區號。';
+    else if (/needs a country code/.test(msg)) msg = '請在手機號碼前面的格子填寫區號，例如 +852。';
     else if (/FPS ID should be/.test(msg)) msg = '收款 FPS 應該是手機號碼（連區號）、電郵或 FPS 識別碼。';
-    else if (/name on the receiving account/.test(msg)) msg = '請填寫收款戶口的名稱。';
+    else if (/name on the receiving account/.test(msg)) msg = '請填寫 FPS 戶口名稱。';
     else if (/payment provider/.test(msg)) msg = '付款服務暫時出錯，請稍後再試。';
     else if (/just bought this copy|not available/.test(msg)) msg = '這本書剛剛被其他書友買了。';
     else if (/cannot take orders/.test(msg)) msg = '這位賣家暫時未能接單。';
@@ -489,23 +492,24 @@
     return function () { return chosen ? chosen.code : ''; };
   }
 
-  /* 收款 FPS is a country code and a number. The code starts at +852 and can be
-     changed; it is empty for an email or an FPS ID, which have none. */
-  function splitFps(id) {
+  /* A mobile is a country code and a number. The code starts at +852 and can
+     be changed. `other` is a saved FPS that is not a mobile: an email or an
+     FPS ID, from before the two fields became one. */
+  function splitMobile(id) {
     id = String(id || '');
-    if (!id) return { code: '+852', number: '' };
     var hk = id.match(/^(?:\+?852-?)?(\d{8})$/);
     if (hk) return { code: '+852', number: hk[1] };
     var abroad = id.match(/^(\+\d{1,3})-(\d+)$/);
-    return abroad ? { code: abroad[1], number: abroad[2] } : { code: '', number: id };
+    if (abroad) return { code: abroad[1], number: abroad[2] };
+    return { code: '+852', number: /^\+/.test(id) ? id : '', other: id };
   }
 
-  function joinFps(code, number) {
+  function joinMobile(code, number) {
     number = number.trim();
     code = code.replace(/\D/g, '').replace(/^0+/, '');
-    // An email has no code, and a number typed with its own + keeps that one.
-    if (!number || !code || number.indexOf('@') !== -1 || number.charAt(0) === '+') return number;
-    return '+' + code + '-' + number;
+    // A number typed with its own + keeps that code.
+    if (!number || !code || number.charAt(0) === '+') return number;
+    return '+' + code + '-' + number.replace(/\D/g, '');
   }
 
   function renderMe(box) {
@@ -516,7 +520,12 @@
         var copies = r[1].copies;
         var wants = r[2].wants;
         var requests = r[3].requests;
-        var fps = splitFps(u.payout && u.payout.fps_id);
+        var paid = u.payout ? splitMobile(u.payout.fps_id) : null;
+        // Someone paid by FPS but with no phone saved: offer that mobile.
+        var tel = splitMobile(u.phone || (paid && !paid.other ? u.payout.fps_id : ''));
+        // Paid somewhere other than this mobile, from when there were two
+        // fields. It stays so until they tick the box to change it.
+        var elsewhere = payOn && paid && (paid.other || paid.code !== tel.code || paid.number !== tel.number);
         var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
           '<h1>我的帳戶</h1>' +
@@ -527,17 +536,20 @@
           '<h2 class="section-title">個人資料</h2>' +
           '<form class="mk-form" id="mk-profile">' +
           '<label><span>名稱</span><input name="name" maxlength="40" required value="' + esc(u.name) + '"></label>' +
-          '<label><span>電話</span><input name="phone" type="tel" inputmode="tel" placeholder="速遞需要；交易確認後才會給對方看" value="' + esc(u.phone) + '"></label>' +
+          '<label><span>手機號碼</span><span class="mk-mobile">' +
+          '<input name="phone_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(tel.code) + '">' +
+          '<input name="phone" type="tel" aria-label="手機號碼" value="' + esc(tel.number) + '"></span></label>' +
+          '<p class="mk-faint">' + (payOn ? '用於 FPS 收款或順豐收貨' : '用於順豐收貨') + '。交易成立後，對方會看到這個號碼。</p>' +
+          (elsewhere
+            ? '<div class="mk-elsewhere"><p>你現時的 FPS 收款是 <strong>' + esc(u.payout.fps_id) + '</strong>，與手機號碼不同。</p>' +
+              '<label><input type="checkbox" name="payout_switch"> 改用上面的手機號碼收款</label></div>'
+            : '') +
           '<div class="mk-sf" id="mk-sf"></div>' +
           '<label><span>簡介</span><textarea name="bio" maxlength="500" rows="2">' + esc(u.bio) + '</textarea></label>' +
           (payOn
-            ? '<label><span>收款 FPS</span><span class="mk-fps">' +
-              '<input name="payout_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(fps.code) + '">' +
-              '<input name="payout_fps" aria-label="收款 FPS" placeholder="手機、電郵或 FPS 識別碼" value="' + esc(fps.number) + '"></span></label>' +
-              '<p class="mk-faint">賣書才需要。區號只用於手機號碼，可以更改；用 FPS 識別碼請清空區號。</p>' +
-              '<label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名" value="' +
+            ? '<label><span>FPS 戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名；賣書才需要" value="' +
               esc(u.payout ? u.payout.name : '') + '"></label>' +
-              '<p class="mk-faint">買家經義守書店以 FPS 付款，確認收書後，我們轉賬到這個 FPS。只有管理員看得到。</p>'
+              '<p class="mk-faint">買家經義守書店以 FPS 付款，確認收書後，我們轉賬給你。戶口名稱只有管理員看得到。</p>'
             : '') +
           '<button class="btn primary" type="submit">儲存</button> <span class="mk-status"></span></form>' +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
@@ -556,17 +568,30 @@
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           var change = {
-            name: form.name.value, phone: form.phone.value, bio: form.bio.value,
+            name: form.name.value, phone: joinMobile(form.phone_code.value, form.phone.value), bio: form.bio.value,
           };
           change.sf_point = sfPoint();
-          if (form.payout_fps) { change.payout_fps = joinFps(form.payout_code.value, form.payout_fps.value); change.payout_name = form.payout_name.value; }
+          // Paid at the mobile, unless they are paid elsewhere and have not
+          // asked to change. No account name yet: they are not selling.
+          if (payOn && (u.payout || form.payout_name.value.trim())) {
+            var keep = elsewhere && !(form.payout_switch.checked && change.phone);
+            if (!keep || form.payout_name.value.trim() !== u.payout.name) {
+              change.payout_fps = keep ? u.payout.fps_id : change.phone;
+              change.payout_name = form.payout_name.value;
+            }
+          }
           form.querySelector('.mk-status').textContent = ''; // an earlier 已儲存
           call('PATCH', '/api/me', change).then(function (d) {
-            me = d.user;
+            me = u = d.user;
+            if (elsewhere && change.payout_fps && change.payout_fps === change.phone) {
+              elsewhere = false;
+              form.querySelector('.mk-elsewhere').remove();
+            }
             form.querySelector('.mk-status').textContent = '已儲存';
             var back = sessionStorage.getItem('market.after');
-            var ready = d.user.phone && (!sessionStorage.getItem('market.needPoint') || d.user.sf_point);
+            var ready = d.user.phone && (!sessionStorage.getItem('market.needPayout') || d.user.payout) && (!sessionStorage.getItem('market.needPoint') || d.user.sf_point);
             if (back && ready) {
+              sessionStorage.removeItem('market.needPayout');
               sessionStorage.removeItem('market.needPoint');
               sessionStorage.removeItem('market.after');
               location.hash = back;
