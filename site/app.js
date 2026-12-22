@@ -1012,10 +1012,8 @@
    * The same filter through this source returns in about a second.
    *
    * What does *not* move: the landing view and the precomputed scope pages,
-   * which are already one static request, and the book page, which needs the
-   * `docs` blob that stays in R2. So record/byIds/siblings below hand back to
-   * SqliteSource, opening the file lazily and only for a reader who actually
-   * opens a book.
+   * which are already one static request. The file in R2 is the fallback:
+   * record/byIds/siblings below open it only when the API cannot answer.
    */
   var ApiSource = {
     id: 'api',
@@ -1102,11 +1100,23 @@
         });
     },
 
-    /* The book page still reads the file: `docs` is 124 MB of deflated full
-       records and stayed in R2 rather than going to D1. Opened lazily, so a
-       reader who only searches never pays for it. */
+    /* The book page: row, detail and same-ISBN records in one request. A
+       missing detail blob means D1 has not been loaded with them, or has not
+       caught up with this record, and the file has it. */
     record: function (id) {
-      return ensureFile().then(function () { return SqliteSource.record(id); });
+      var u = new URL(manifest.api.replace(/\/$/, '') + '/api/record');
+      u.searchParams.set('id', id);
+      return fetch(u.href).then(function (res) {
+        if (!res.ok) throw new Error('record API ' + res.status);
+        return res.json();
+      }).then(function (data) {
+        if (data.error || !data.row) throw new Error(data.error || 'not in D1');
+        ApiSource._siblings = { id: id, rows: (data.siblings || []).map(mapSqlRow) };
+        if (!data.doc) throw new Error('no detail in D1');
+        return inflateDoc(hexBytes(data.doc)).then(function (doc) { return mergeRecord(data.row, doc); });
+      }).catch(function () {
+        return ensureFile().then(function () { return SqliteSource.record(id); });
+      });
     },
     /* The shelf: asked of the API first, so it does not wait on (or fail
        with) the catalogue file; the file is the fallback. */
@@ -1127,11 +1137,19 @@
       });
     },
     siblings: function (isbn, exclude) {
+      var got = ApiSource._siblings;
+      if (got && got.id === exclude) return Promise.resolve(got.rows);
       return ensureFile().then(function () { return SqliteSource.siblings(isbn, exclude); });
     },
   };
 
-  /* Opens the range-request backend on demand, for the book page only. */
+  function hexBytes(hex) {
+    var out = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  /* Opens the range-request backend on demand, when the API cannot answer. */
   var filePrepared = null;
   function ensureFile() {
     if (!filePrepared) filePrepared = SqliteSource.prepare();

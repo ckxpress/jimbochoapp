@@ -82,8 +82,23 @@ function devEnv() {
   };
 }
 
+function send(res, status, body) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'cache-control': 'no-store',
+  });
+  res.end(JSON.stringify(body));
+}
+
 /** Handles the request, or returns false so the static server can have it. */
 function handle(req, res, url) {
+  if (url.pathname === '/api/record') {
+    worker()
+      .then((W) => W.bookRecord(devEnv(), url.searchParams.get('id') || ''))
+      .then((out) => send(res, 200, out), (err) => send(res, 500, { error: String((err && err.message) || err) }));
+    return true;
+  }
   if (url.pathname !== '/api/search') return false;
 
   worker()

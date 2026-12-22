@@ -107,6 +107,10 @@ service.
 
 ## 4. Deflate the `docs` blob when headroom runs out
 
+**Done, and superseded.** The blob is deflated, and with `D1_DOCS` on the book
+page no longer reads the file at all, so the ceiling stops binding. See
+"Book details in D1" in `docs/d1-migration.md`. Kept for the measurements.
+
 **Labels:** `performance`, `blocked`
 
 The database is 496.2 MB against Cloudflare's 512 MB cacheable ceiling. Past

@@ -168,6 +168,18 @@ check('whole-catalogue total counts community records', r.json.total === 2, r.js
 r = await call('GET', '/api/book?id=' + encodeURIComponent(bookId));
 check('book page reads the community doc', r.status === 200 && r.json.doc.title === '油麻地舊書店' && r.json.doc.contributor.uid === 'seller-a', r);
 
+// The registry book page. `docs` waits for the paid plan, so both states count.
+r = await call('GET', '/api/record?id=hkpl-2025:1');
+check('book page answers without the docs table', r.status === 200 && r.json.row.title === '香港文學史' && r.json.doc === null, r);
+db.exec(fs.readFileSync(path.join(root, 'tools', 'd1', 'docs.sql'), 'utf8'));
+db.exec("INSERT INTO docs VALUES (7, 'h', X'0AFF')");
+db.exec("INSERT INTO books (rowid, id, dataset, title, isbn) VALUES (8, 'ncl-2025:1', 'ncl-2025', '同書', '9789620701238')");
+r = await call('GET', '/api/record?id=hkpl-2025:1');
+check('book page has the detail and the same-ISBN record', r.json.doc === '0AFF' && r.json.siblings.length === 1 && r.json.siblings[0].id === 'ncl-2025:1', r);
+r = await call('GET', '/api/record?id=nope');
+check('an unknown book is null, not an error', r.status === 200 && r.json.row === null && r.json.siblings.length === 0, r);
+db.exec("DELETE FROM books WHERE rowid = 8");
+
 r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'good', price: 80, delivery: 'both', district: '油尖旺' });
 check('listing needs a phone number, since anyone may buy at once', r.status === 409 && /phone/.test(r.json.error), r);
 await call('PATCH', '/api/me', A, { phone: '+85298765432' });

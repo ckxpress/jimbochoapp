@@ -95,6 +95,9 @@ These are not style preferences. Each one was found by breaking it.
 
 ### 1. The database must stay under 512 MB
 
+This stops binding once `D1_DOCS` is on (see `docs/d1-migration.md`): book
+pages then read D1, and the file is only the offline copy and the fallback.
+
 Cloudflare's maximum cacheable file size is 512 MB on Free, Pro and Business,
 and it is checked against the **complete** size in `Content-Range` — asking for
 a 32 KiB range does not get around it. Past it, every range request is answered

@@ -28,7 +28,7 @@ Server-side, a search is one round trip: ~0.2–0.3 s on the same connection.
 
 Only search and filtered browse move. The landing view and the precomputed
 scope pages still answer from static files — they are already one request —
-and the `docs` blob stays in R2, still read by the book page. That keeps the
+and the `docs` blob stayed in R2 at first, for the book page. That kept the
 D1 database to `books` + the FTS index, about **155 MB**, inside the free
 tier's 500 MB per-database limit.
 
@@ -195,13 +195,30 @@ case the precomputed pages do not cover:
 |---|---|
 | landing view, precomputed scope pages | static files, unchanged |
 | search, filtered browse, facet counts | the API |
-| book page (`docs` blob) | the file in R2, opened lazily |
+| book page (`docs` blob) | the API once `D1_DOCS` is on (below); until then the file in R2 |
 | API unreachable | falls back to the file, with a warning in the console |
 
 `npm start` serves `/api/search` itself, from `site/data/books.db`, using the
 Worker's own `buildWhere()`, `order()` and `COLUMNS` — see
 `tools/lib/dev-search-api.js`. Local development would otherwise have no API
 to call at all, since the deployed Worker only allows the jimbocho.app origin.
+
+## Book details in D1
+
+The book page's `docs` blobs take D1 past the free plan's 500 MB per database,
+and a full database refuses every write, marketplace orders included. So
+`tools/d1/sync.js` loads them only when the repository variable `D1_DOCS` is
+`1`:
+
+1. Move the Cloudflare account to Workers Paid (10 GB per database).
+2. Set the variable `D1_DOCS` to `1` under Settings → Secrets and variables →
+   Actions → Variables.
+3. Run **Rebuild catalogue** with **Also apply the search-index delta to D1**
+   ticked. The first run writes one row per book; later ones only what changed.
+
+Leave it on afterwards: switched off, the details stop being updated. The file
+in R2 is still rebuilt each time, as the offline copy and the fallback. Nothing
+a reader normally does opens it any more, so its size stops mattering.
 
 ## Still to do
 - Rebuild flow: `.github/workflows/rebuild.yml` currently builds the file and
