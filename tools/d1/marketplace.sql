@@ -196,3 +196,45 @@ CREATE TABLE IF NOT EXISTS book_numbers (
   n INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE    -- books.id
 );
+
+-- Usernames: /user/<username>. Everyone gets a random one on joining (seq 0:
+-- six letters, without the i, l and o that look like digits, as on 3ook.com)
+-- and may choose their own once (seq 1). The highest seq is the current one.
+-- Rows are never deleted: the first name keeps leading to its owner and
+-- cannot be taken by anyone else. The two keys are what enforce "unique" and
+-- "once", even for two requests at the same instant.
+CREATE TABLE IF NOT EXISTS usernames (
+  username TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  seq INTEGER NOT NULL CHECK (seq IN (0, 1)),
+  created_at TEXT NOT NULL,
+  UNIQUE (uid, seq)
+);
+
+-- Members from before usernames. The Worker does this itself for anyone new
+-- (giveUsername in market.js), so later runs find nobody. OR IGNORE: should
+-- two names ever collide, the next run or the next sign-in tries again.
+INSERT OR IGNORE INTO usernames (username, uid, seq, created_at)
+  SELECT substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) || substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) ||
+    substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) || substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) ||
+    substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) || substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1),
+    uid, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  FROM users WHERE uid NOT IN (SELECT uid FROM usernames);
+
+-- A profile picture: a JPEG of at most 256 px, in base64. The id is new for
+-- every picture and is its address (/api/avatars/<id>), so it can be cached
+-- for good.
+CREATE TABLE IF NOT EXISTS avatars (
+  uid TEXT PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  jpeg TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- A user with their current username and picture.
+CREATE VIEW IF NOT EXISTS people AS
+  SELECT u.*,
+    (SELECT n.username FROM usernames n WHERE n.uid = u.uid ORDER BY n.seq DESC LIMIT 1) AS username,
+    (SELECT MAX(n.seq) FROM usernames n WHERE n.uid = u.uid) AS renamed,
+    (SELECT a.id FROM avatars a WHERE a.uid = u.uid) AS avatar
+  FROM users u;

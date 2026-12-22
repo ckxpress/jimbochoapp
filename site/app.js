@@ -430,7 +430,7 @@
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       var a = e.target.closest && e.target.closest('a[href]');
       if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
-      var inApp = BookUrl.keyIn(a.pathname) !== null || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
+      var inApp = BookUrl.keyIn(a.pathname) !== null || UserUrl.keyIn(a.pathname) !== null || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
       if (!inApp) return;
       e.preventDefault();
       go(a.href);
@@ -449,7 +449,8 @@
   /* ---------------- routing ---------------- */
 
   /* A book has a real path, /isbn/<isbn> or /isbn/na<number>, which the server can
-     answer and a search engine can list. Every other view is a hash on '/'. */
+     answer and a search engine can list. So does a reader's public page,
+     /user/<username>. Every other view is a hash on '/'. */
 
   var routed = null; // the address last drawn
 
@@ -489,17 +490,23 @@
     announce();
   }
 
+  /** Corrects the address of the view on screen, without drawing it again. */
+  function rename(href) {
+    history.replaceState(null, '', href);
+    routed = location.href;
+  }
+
   /** The address to come back to after signing in. */
   function here() {
     return onHome() ? location.hash || '#/' : location.pathname;
   }
 
-  window.Nav = { go: go, here: here };
+  window.Nav = { go: go, here: here, rename: rename };
 
   function readRoute() {
-    // A book page has no filters of its own. Keep the reader's, so that
-    // 返回搜尋結果 leads back to them.
-    if (bookKey() !== null && routed) {
+    // A book's or a reader's page has no filters of its own. Keep the ones
+    // in use, so that 返回搜尋結果 leads back to them.
+    if (!onHome() && routed) {
       el.q.value = state.q;
       return;
     }
@@ -557,6 +564,9 @@
     if (key !== null) {
       showView('detail');
       renderDetail(key);
+    } else if (UserUrl.keyIn(location.pathname) !== null && window.Market && Market.enabled()) {
+      showView('market');
+      Market.render('/u/' + UserUrl.keyIn(location.pathname), el.market);
     } else if (!onHome()) {
       // 404.html is this page too: see tools/publish-dir.sh.
       showView('detail');

@@ -21,6 +21,7 @@ import {
 import { sameBookIds } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
+import UserUrl from '../../site/user-url.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -31,6 +32,8 @@ export const DAILY_WRITES = 400;
 const CONDITIONS = new Set(['new', 'like-new', 'good', 'fair', 'poor']);
 const SF_BY_CODE = new Map(SF_POINTS.points.map((p) => [p.code, p]));
 const MAX_PRICE = 100000;
+/* The site sends a 256 px JPEG, about 20 KB. */
+const AVATAR_BYTES = 150 * 1024;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -72,6 +75,7 @@ export async function handleMarket(request, env, respond) {
     if (method === 'GET' && path === '/api/copies') return respond(await listCopies(ctx), 200, noStore);
     if (method === 'GET' && path === '/api/book') return respond(await getBook(ctx), 200, noStore);
     if (method === 'GET' && seg[0] === 'users' && seg[1] && !seg[2]) return respond(await getUser(ctx, seg[1]), 200, noStore);
+    if (method === 'GET' && seg[0] === 'usernames' && seg[1] && !seg[2]) return respond(await usernameFree(ctx, seg[1]), 200, noStore);
     // Airwallex's own call, signed with the webhook secret rather than a
     // Firebase token.
     if (method === 'POST' && path === '/api/airwallex/webhook') return respond(await webhook(ctx), 200, noStore);
@@ -83,6 +87,9 @@ export async function handleMarket(request, env, respond) {
     let out;
     if (path === '/api/me' && method === 'GET') out = await getMe(ctx);
     else if (path === '/api/me' && method === 'PATCH') out = await patchMe(ctx, await body(request));
+    else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
+    else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
+    else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
     else if (path === '/api/books' && method === 'POST') out = await addBook(ctx, await body(request));
     else if (path === '/api/copies' && method === 'POST') out = await addCopy(ctx, await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
@@ -154,7 +161,7 @@ async function authenticate(ctx) {
   }
   const admins = String(env.ADMIN_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const role = admins.includes(claims.uid) ? 'admin' : 'user';
-  let user = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(claims.uid).first();
+  let user = await env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(claims.uid).first();
   if (user && user.role !== role) {
     // ADMIN_UIDS is the source of truth for who is an admin, and the uid to
     // put in it is only known after someone's first sign-in — so the row
@@ -188,9 +195,27 @@ async function authenticate(ctx) {
         throw new AuthError(INVITE_ONLY + ': this invite has been used', 403);
       }
     }
-    user = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(claims.uid).first();
+    user = await env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(claims.uid).first();
+  }
+  if (!user.username) {
+    await giveUsername(env, user.uid);
+    user = await env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(user.uid).first();
   }
   return user;
+}
+
+/** The random username everyone starts with, until they choose one: six
+ * letters, as on 3ook.com. marketplace.sql makes the same for old members. */
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz';
+async function giveUsername(env, uid) {
+  for (let i = 0; i < 5; i++) {
+    const name = [...crypto.getRandomValues(new Uint32Array(6))].map((n) => LETTERS[n % LETTERS.length]).join('');
+    // Ignored if the name is taken, or if another request just gave one.
+    await env.DB.prepare('INSERT OR IGNORE INTO usernames (username, uid, seq, created_at) VALUES (?, ?, 0, ?)')
+      .bind(name, uid, nowIso()).run();
+    if (await env.DB.prepare('SELECT uid FROM usernames WHERE uid = ?').bind(uid).first()) return;
+  }
+  throw new Error('could not find a free username');
 }
 
 export const INVITE_ONLY = 'invite only';
@@ -200,8 +225,8 @@ export const INVITES_EACH = 3;
 
 async function myInvites(ctx) {
   const res = await ctx.env.DB.prepare(
-    'SELECT i.code, i.created_at, i.used_at, u.uid AS used_uid, u.name AS used_name' +
-    ' FROM invites i LEFT JOIN users u ON u.uid = i.used_by WHERE i.inviter_uid = ? ORDER BY i.created_at'
+    'SELECT i.code, i.created_at, i.used_at, u.uid AS used_uid, u.name AS used_name, u.username AS used_username' +
+    ' FROM invites i LEFT JOIN people u ON u.uid = i.used_by WHERE i.inviter_uid = ? ORDER BY i.created_at'
   ).bind(ctx.user.uid).all();
   const invites = res.results || [];
   return { invites, left: isAdmin(ctx.user) ? null : Math.max(0, INVITES_EACH - invites.length) };
@@ -236,7 +261,15 @@ function isAdmin(user) {
 /** What anyone may see about a person. Never email, phone or pickup point. */
 function publicUser(u) {
   if (!u) return null;
-  return { uid: u.uid, name: u.name, bio: u.bio || '', since: u.created_at };
+  return {
+    uid: u.uid, username: u.username || '', name: u.name, bio: u.bio || '', since: u.created_at,
+    avatar: avatarPath(u.avatar),
+  };
+}
+
+/** Where a picture is served, on this API, or '' for none. */
+function avatarPath(id) {
+  return id ? '/api/avatars/' + id : '';
 }
 
 async function getMe(ctx) {
@@ -246,7 +279,7 @@ async function getMe(ctx) {
   return {
     user: {
       ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
-      payout: payout || null, sf_point: point,
+      payout: payout || null, sf_point: point, username_changed: u.renamed === 1,
     },
     payments: paymentsEnabled(ctx.env),
   };
@@ -365,14 +398,108 @@ function mobile(raw) {
   return '';
 }
 
-async function getUser(ctx, uid) {
-  const u = await ctx.env.DB.prepare("SELECT * FROM users WHERE uid = ? AND status = 'active'").bind(uid).first();
+/**
+ * A person by username, including the one they had before choosing their own,
+ * or by uid, which is what addresses held until Dec 2026.
+ */
+export async function findPerson(env, key) {
+  const uid = await env.DB.prepare('SELECT uid FROM usernames WHERE username = ?').bind(UserUrl.clean(key)).first('uid');
+  return env.DB.prepare("SELECT * FROM people WHERE uid = ? AND status = 'active'").bind(uid || key).first();
+}
+
+async function getUser(ctx, key) {
+  try { key = decodeURIComponent(key); } catch (err) { /* no such person */ }
+  const u = await findPerson(ctx.env, key);
   if (!u) throw new HttpError(404, 'no such person');
-  const copies = await ctx.env.DB.prepare(
+  return publicPage(ctx.env, u);
+}
+
+/** What a person's public page shows. */
+export async function publicPage(env, u) {
+  const copies = await env.DB.prepare(
     "SELECT c.*, b.title_display AS title, b.authors, b.isbn FROM copies c LEFT JOIN books b ON b.id = c.book_id" +
     " WHERE c.uid = ? AND c.status = 'available' ORDER BY c.created_at DESC LIMIT 200"
-  ).bind(uid).all();
+  ).bind(u.uid).all();
   return { user: publicUser(u), copies: (copies.results || []).map(publicCopy) };
+}
+
+/* ------------------------------------------------------ username, picture */
+
+/** For the form to say so while someone types. changeUsername() decides. */
+async function usernameFree(ctx, key) {
+  try { key = decodeURIComponent(key); } catch (err) { /* not valid either */ }
+  const name = UserUrl.clean(key);
+  const ok = UserUrl.valid(name) && !UserUrl.reserved(name) &&
+    !(await ctx.env.DB.prepare('SELECT uid FROM usernames WHERE username = ?').bind(name).first());
+  return { username: name, available: ok };
+}
+
+/** The one change each member has. The first username stays theirs. */
+async function changeUsername(ctx, input) {
+  const { env, user } = ctx;
+  const name = UserUrl.clean(input.username);
+  if (!UserUrl.valid(name)) throw new HttpError(400, 'invalid username');
+  if (UserUrl.reserved(name)) throw new HttpError(409, 'username is taken');
+  if (user.renamed === 1) throw new HttpError(409, 'username was already changed');
+  const taken = () => env.DB.prepare('SELECT uid FROM usernames WHERE username = ?').bind(name).first();
+  if (await taken()) throw new HttpError(409, 'username is taken');
+  try {
+    await write(ctx, 'user.username', 'user:' + user.uid, { username: user.username }, { username: name }, [
+      env.DB.prepare('INSERT INTO usernames (username, uid, seq, created_at) VALUES (?, ?, 1, ?)')
+        .bind(name, user.uid, nowIso()),
+    ]);
+  } catch (err) {
+    // Lost to another request between the checks and here.
+    if (!/UNIQUE/i.test(String(err && err.message))) throw err;
+    throw new HttpError(409, (await taken()) ? 'username is taken' : 'username was already changed');
+  }
+  return refreshMe(ctx);
+}
+
+/** `image` is a JPEG in base64: the site crops, shrinks and converts it,
+ * which also drops the location a phone writes into its photos. */
+async function putAvatar(ctx, input) {
+  const { env, user } = ctx;
+  const image = String(input.image || '');
+  let head = '';
+  try { head = atob(image).slice(0, 3); } catch (err) { /* not base64 */ }
+  if (head !== '\xff\xd8\xff') throw new HttpError(400, 'the picture should be a JPEG');
+  if (image.length * 3 / 4 > AVATAR_BYTES) throw new HttpError(413, 'the picture is too large');
+  const id = newId();
+  await write(ctx, 'user.avatar', 'user:' + user.uid, null, { avatar: id }, [
+    env.DB.prepare(
+      'INSERT INTO avatars (uid, id, jpeg, updated_at) VALUES (?, ?, ?, ?)' +
+      ' ON CONFLICT(uid) DO UPDATE SET id = excluded.id, jpeg = excluded.jpeg, updated_at = excluded.updated_at'
+    ).bind(user.uid, id, image, nowIso()),
+  ]);
+  return refreshMe(ctx);
+}
+
+async function dropAvatar(ctx) {
+  await write(ctx, 'user.avatar', 'user:' + ctx.user.uid, null, { avatar: '' }, [
+    ctx.env.DB.prepare('DELETE FROM avatars WHERE uid = ?').bind(ctx.user.uid),
+  ]);
+  return refreshMe(ctx);
+}
+
+async function refreshMe(ctx) {
+  ctx.user = await ctx.env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(ctx.user.uid).first();
+  return getMe(ctx);
+}
+
+/** GET /api/avatars/<id>: the picture itself. */
+export async function avatarImage(env, id) {
+  const jpeg = await env.DB.prepare(
+    "SELECT a.jpeg FROM avatars a JOIN users u ON u.uid = a.uid WHERE a.id = ? AND u.status = 'active'"
+  ).bind(id).first('jpeg');
+  if (!jpeg) return new Response(null, { status: 404, headers: noStore });
+  return new Response(Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0)), {
+    headers: {
+      'content-type': 'image/jpeg',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'public, max-age=31536000, immutable',
+    },
+  });
 }
 
 /* ------------------------------------------------------------------ writes */
@@ -511,7 +638,7 @@ async function recordsOf(env, id) {
 
 async function copiesFor(env, ids) {
   const res = await env.DB.prepare(
-    'SELECT c.*, u.name AS owner_name FROM copies c JOIN users u ON u.uid = c.uid' +
+    'SELECT c.*, u.name AS owner_name, u.username AS owner_username, u.avatar AS owner_avatar FROM copies c JOIN people u ON u.uid = c.uid' +
     ' WHERE c.book_id IN (' + holes(ids) + ") AND c.status IN ('available', 'reserved') AND u.status = 'active'" +
     ' ORDER BY c.status, c.price IS NULL, c.price, c.created_at LIMIT 100'
   ).bind(...ids).all();
@@ -523,7 +650,9 @@ function publicCopy(c) {
     id: c.id,
     book_id: c.book_id,
     uid: c.uid,
-    owner: c.owner_name !== undefined ? { uid: c.uid, name: c.owner_name } : undefined,
+    owner: c.owner_name !== undefined
+      ? { uid: c.uid, username: c.owner_username || '', name: c.owner_name, avatar: avatarPath(c.owner_avatar) }
+      : undefined,
     title: c.title,
     authors: c.authors,
     isbn: c.isbn,
@@ -1011,8 +1140,8 @@ async function getRequest(ctx, id) {
   const [copy, book, buyer, seller, msgs] = await Promise.all([
     env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first(),
     env.DB.prepare('SELECT id, title_display AS title, authors, isbn FROM books WHERE id = ?').bind(r.book_id).first(),
-    env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(r.buyer_uid).first(),
-    env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(r.seller_uid).first(),
+    env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(r.buyer_uid).first(),
+    env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(r.seller_uid).first(),
     env.DB.prepare('SELECT id, sender_uid, body, created_at FROM messages WHERE request_id = ? ORDER BY created_at LIMIT 500')
       .bind(id).all(),
   ]);
@@ -1340,8 +1469,8 @@ async function adminHide(ctx, input) {
 async function adminRecent(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const res = await ctx.env.DB.prepare(
-    "SELECT r.seq, r.uid, u.name, r.action, r.target, r.after, r.at FROM revisions r LEFT JOIN users u ON u.uid = r.uid" +
-    " WHERE r.action IN ('book.add', 'copy.add', 'user.update') ORDER BY r.seq DESC LIMIT 200"
+    "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at FROM revisions r LEFT JOIN people u ON u.uid = r.uid" +
+    " WHERE r.action IN ('book.add', 'copy.add', 'user.update', 'user.username', 'user.avatar') ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };
 }

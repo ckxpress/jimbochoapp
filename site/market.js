@@ -60,7 +60,19 @@
 
   function userLink(u) {
     if (!u) return '';
-    return '<a href="#/u/' + encodeURIComponent(u.uid) + '">' + esc(u.name || '書友') + '</a>';
+    return '<a href="' + esc(UserUrl.href(u)) + '">' + esc(u.name || '書友') + '</a>';
+  }
+
+  /* The picture in front of a name. */
+  function face(u, big) {
+    return '<span class="mk-face' + (big ? ' mk-face-big' : '') + '" aria-hidden="true">' +
+      (u && u.avatar
+        ? '<img src="' + esc(api + u.avatar) + '" alt="" width="' + (big ? 96 : 28) + '" height="' + (big ? 96 : 28) + '">'
+        : '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c0-4 3.6-6 8-6s8 2 8 6z"/></svg>') + '</span>';
+  }
+
+  function person(u) {
+    return u ? '<span class="mk-person">' + face(u) + userLink(u) + '</span>' : '';
   }
 
   /* ---------------------------------------------------------------- auth */
@@ -287,6 +299,10 @@
     else if (/cannot take orders/.test(msg)) msg = '這位賣家暫時未能接單。';
     else if (/already been sent/.test(msg)) msg = '書已經寄出，不能再標記為沒有了。';
     else if (/only mark it gone/.test(msg)) msg = '這本書已有人落單，只可以標記為「已沒有了」。';
+    else if (/username is taken/.test(msg)) msg = '此用戶名已被使用，請另選一個。';
+    else if (/username was already changed/.test(msg)) msg = '你已更改過一次用戶名，無法再次更改。';
+    else if (/invalid username/.test(msg)) msg = USERNAME_RULE;
+    else if (/picture is too large|request too large/.test(msg)) msg = '圖片太大，請換另一張。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     if (host) {
@@ -532,14 +548,14 @@
         var elsewhere = payOn && paid && (paid.other || paid.code !== tel.code || paid.number !== tel.number);
         var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
-          '<h1>我的帳戶</h1>' +
+          '<h1>我的帳戶</h1><div id="mk-identity"></div>' +
           '<p class="mk-faint">' + esc(u.email) + ' · <button class="linkish" id="mk-signout" type="button">登出</button></p>' +
           '<div class="mk-actions"><a class="btn" href="#/requests">交易 ' + (open.length ? '<span class="badge">' + open.length + '</span>' : '') + '</a>' +
           '<a class="btn" href="#/add">新增一本目錄沒有的書</a>' +
-          '<a class="btn ghost" href="#/u/' + encodeURIComponent(u.uid) + '">我的公開頁</a></div>' +
+          '<a class="btn ghost" id="mk-public" href="' + esc(UserUrl.href(u)) + '">我的公開頁</a></div>' +
           '<h2 class="section-title">個人資料</h2>' +
           '<form class="mk-form" id="mk-profile">' +
-          '<label><span>名稱</span><input name="name" maxlength="40" required value="' + esc(u.name) + '"></label>' +
+          '<label><span>顯示名稱</span><input name="name" maxlength="40" required value="' + esc(u.name) + '"></label>' +
           '<label><span>手機號碼</span><span class="mk-mobile">' +
           '<input name="phone_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(tel.code) + '">' +
           '<input name="phone" type="tel" aria-label="手機號碼" value="' + esc(tel.number) + '"></span></label>' +
@@ -566,6 +582,7 @@
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
+        renderIdentity(box);
         box.querySelector('#mk-signout').addEventListener('click', signOut);
         var form = box.querySelector('#mk-profile');
         var sfPoint = pointPicker(box.querySelector('#mk-sf'), u.sf_point);
@@ -587,6 +604,7 @@
           form.querySelector('.mk-status').textContent = ''; // an earlier 已儲存
           call('PATCH', '/api/me', change).then(function (d) {
             me = u = d.user;
+            renderIdentity(box);
             if (elsewhere && change.payout_fps && change.payout_fps === change.phone) {
               elsewhere = false;
               form.querySelector('.mk-elsewhere').remove();
@@ -624,6 +642,122 @@
       .catch(function (err) { handle(err, box); });
   }
 
+  /* ------------------------------------------------- username and picture */
+
+  var USERNAME_RULE = UserUrl.MIN + ' 至 ' + UserUrl.MAX + ' 個字元，只可使用小寫英文字母、數字、連字號及底線。';
+
+  /* The top of 我的帳戶: the picture, the username and the public address. */
+  function renderIdentity(box) {
+    var host = box.querySelector('#mk-identity');
+    var u = me;
+    box.querySelector('#mk-public').href = UserUrl.href(u);
+    host.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div>' +
+      '<strong>' + esc(u.name) + '</strong>' +
+      (u.username ? '<div class="mk-username">@' + esc(u.username) +
+        (u.username_changed ? '' : ' <button class="linkish" type="button" id="mk-rename">更改</button>') + '</div>' : '') +
+      '<div><button class="linkish" type="button" id="mk-avatar">' + (u.avatar ? '更換頭像' : '加入頭像') + '</button>' +
+      (u.avatar ? ' · <button class="linkish" type="button" id="mk-avatar-drop">移除</button>' : '') + '</div>' +
+      '<input type="file" accept="image/*" hidden><span class="mk-faint" role="status"></span></div></div>' +
+      '<div id="mk-rename-form"></div>';
+
+    var file = host.querySelector('input[type=file]');
+    var status = host.querySelector('[role=status]');
+    function save(work) {
+      status.textContent = '儲存中…';
+      work.then(function (d) { me = d.user; renderIdentity(box); },
+        function (err) { status.textContent = ''; handle(err, host); });
+    }
+    host.querySelector('#mk-avatar').addEventListener('click', function () { file.click(); });
+    file.addEventListener('change', function () {
+      if (file.files[0]) {
+        save(squareJpeg(file.files[0], 256).then(function (image) { return call('PUT', '/api/me/avatar', { image: image }); }));
+      }
+      file.value = '';
+    });
+    var drop = host.querySelector('#mk-avatar-drop');
+    if (drop) drop.addEventListener('click', function () { save(call('DELETE', '/api/me/avatar')); });
+    var rename = host.querySelector('#mk-rename');
+    if (rename) rename.addEventListener('click', function () { renameForm(box); });
+  }
+
+  function renameForm(box) {
+    var host = box.querySelector('#mk-rename-form');
+    host.innerHTML = '<form class="mk-form mk-elsewhere"><p><strong>更改用戶名</strong></p>' +
+      '<p>用戶名只能更改一次。原有的用戶名仍然有效，而且不會被其他人使用。</p>' +
+      '<input name="username" aria-label="新用戶名" placeholder="輸入你的新用戶名" required autocomplete="off"' +
+      ' autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="' + (UserUrl.MAX + 1) + '">' +
+      '<p class="mk-faint" role="status"></p>' +
+      '<div class="mk-actions"><button class="btn primary" type="submit" disabled>儲存</button>' +
+      '<button class="btn ghost" type="button">取消</button></div></form>';
+    var form = host.firstChild;
+    var input = form.username;
+    var status = form.querySelector('[role=status]');
+    var submit = form.querySelector('[type=submit]');
+    var timer = null;
+
+    function look() {
+      clearTimeout(timer);
+      var name = UserUrl.clean(input.value);
+      submit.disabled = true;
+      if (!UserUrl.valid(name)) { status.textContent = USERNAME_RULE; return; }
+      if (name === me.username) { status.textContent = '這已經是你的用戶名。'; return; }
+      status.textContent = '檢查中…';
+      timer = setTimeout(function () {
+        var still = function () { return UserUrl.clean(input.value) === name; };
+        call('GET', '/api/usernames/' + name, null, false).then(function (d) {
+          if (!still()) return;
+          submit.disabled = !d.available;
+          status.textContent = d.available ? '可以使用。你的公開頁會是 ' + location.host + '/user/' + name : '此用戶名已被使用。';
+        }, function () {
+          if (!still()) return;
+          submit.disabled = false; // saving checks again
+          status.textContent = '無法檢查是否可用，你仍可嘗試儲存。';
+        });
+      }, 300);
+    }
+
+    input.addEventListener('input', look);
+    form.querySelector('[type=button]').addEventListener('click', function () { host.innerHTML = ''; });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      call('POST', '/api/me/username', { username: input.value }).then(function (d) {
+        me = d.user;
+        renderIdentity(box);
+        box.querySelector('#mk-identity [role=status]').textContent = '用戶名已更新';
+      }, function (err) { look(); handle(err, form); });
+    });
+    look();
+    input.focus();
+  }
+
+  /* The middle of a picture as a small square JPEG, in base64. Drawing it
+     again also leaves behind the location a phone writes into its photos. */
+  function squareJpeg(file, size) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var side = Math.min(img.naturalWidth, img.naturalHeight);
+        var canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        var g = canvas.getContext('2d');
+        g.fillStyle = '#fff'; // a JPEG has no transparency
+        g.fillRect(0, 0, size, size);
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('打不開這張圖片，請選擇 JPEG 或 PNG 檔案。'));
+      };
+      img.src = url;
+    });
+  }
+
   function copyRowMine(c) {
     var status = c.status === 'reserved' ? '<span class="mk-tag">已有人落單</span>' : c.status === 'hidden' ? '<span class="mk-tag">已被隱藏</span>' : '';
     return '<li>' + bookLink(c.book_id, c.title) + ' ' + status +
@@ -648,10 +782,12 @@
         var kind = target.split(':')[0];
         var id = target.slice(kind.length + 1);
         var label = r.action === 'book.add' ? '新增書目：' + (after.title || id)
-          : r.action === 'copy.add' ? '上架：' + (after.book_id || '') : '更新資料';
+          : r.action === 'copy.add' ? '上架：' + (after.book_id || '')
+          : r.action === 'user.avatar' ? (after.avatar ? '更換頭像' : '移除頭像')
+          : r.action === 'user.username' ? '更改用戶名：@' + (after.username || '') : '更新資料';
         var hideKind = kind === 'book' ? 'book' : kind === 'copy' ? 'copy' : '';
         return '<li><span class="mk-faint">' + esc(when(r.at)) + '</span> ' +
-          '<a href="#/u/' + encodeURIComponent(r.uid) + '">' + esc(r.name || r.uid) + '</a> · ' + esc(label) +
+          userLink({ uid: r.uid, username: r.username, name: r.name || r.uid }) + ' · ' + esc(label) +
           (hideKind ? ' <button class="linkish" data-hide="' + esc(hideKind) + '" data-id="' + esc(id) + '">隱藏</button>' : '') +
           ' <button class="linkish" data-hide="user" data-id="' + esc(r.uid) + '">停用帳戶</button></li>';
       }).join('') + '</ul>';
@@ -680,7 +816,7 @@
       '<p class="mk-faint">義守書店只限受邀加入。' + (unlimited ? '你是管理員，邀請沒有上限。' : '你還可以邀請 ' + data.left + ' 位朋友。') + '</p>' +
       (data.invites.length ? '<ul class="mk-list">' + data.invites.map(function (i) {
         return '<li>' + (i.used_uid
-          ? '已加入：<a href="#/u/' + encodeURIComponent(i.used_uid) + '">' + esc(i.used_name || '書友') + '</a>'
+          ? '已加入：' + userLink({ uid: i.used_uid, username: i.used_username, name: i.used_name })
           : '<input class="mk-invite-link" readonly value="' + esc(base + i.code) + '"> ' +
             '<button class="linkish" type="button" data-copy="' + esc(base + i.code) + '">複製</button> · ' +
             '<button class="linkish" type="button" data-drop="' + esc(i.code) + '">取消</button>') +
@@ -820,7 +956,7 @@
       box.innerHTML = '<a class="backlink" href="#/requests">← 全部交易</a>' +
         '<h1>' + bookLink(q.book_id, q.book && q.book.title) + '</h1>' +
         '<p><span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span> ' +
-        (q.role === 'buyer' ? (c.price > 0 ? '賣家：' : '賣家／送書人：') : (c.price > 0 ? '買家：' : '索取者：')) + userLink(other) +
+        (q.role === 'buyer' ? (c.price > 0 ? '賣家：' : '賣家／送書人：') : (c.price > 0 ? '買家：' : '索取者：')) + person(other) +
         (other && other.phone ? ' · 電話 <a href="tel:' + esc(other.phone) + '">' + esc(other.phone) + '</a>' : '') + '</p>' +
         '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</p>' +
         shipTo(q) +
@@ -919,10 +1055,17 @@
     }, function (err) { button.disabled = false; handle(err, button.parentNode); });
   }
 
-  function renderUser(box, uid) {
-    call('GET', '/api/users/' + encodeURIComponent(uid), null, false).then(function (d) {
+  /* /user/<username>, and #/u/<uid> from before there were usernames. Either
+     may be an old address, so it is changed to the person's current one. */
+  function renderUser(box, key) {
+    var from = location.href;
+    call('GET', '/api/users/' + encodeURIComponent(key), null, false).then(function (d) {
+      if (location.href !== from) return; // gone elsewhere since
       var u = d.user;
-      box.innerHTML = '<h1>' + esc(u.name) + '</h1>' +
+      if (u.username) Nav.rename(UserUrl.href(u));
+      document.title = u.name + ' — 義守書店';
+      box.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div><h1>' + esc(u.name) + '</h1>' +
+        (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
         '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
         (u.bio ? '<p>' + esc(u.bio) + '</p>' : '') +
         '<h2 class="section-title">可索取的書（' + d.copies.length + '）</h2>' +
@@ -930,7 +1073,10 @@
           return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
             esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
         }).join('') + '</ul>' : '<p class="mk-faint">目前沒有。</p>');
-    }, function (err) { handle(err, box); });
+    }, function (err) {
+      if (err && err.status === 404) box.innerHTML = '<h1>找不到這位書友</h1><p><a href="#/">返回全部書刊</a></p>';
+      else handle(err, box);
+    });
   }
 
   function renderAdd(box) {
@@ -1002,7 +1148,7 @@
         (copies.length ? '<ul class="mk-list">' + copies.map(function (c) {
           var own = mine && c.uid === mine;
           return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · 寄到你的順豐自提點' +
-            '<div>' + userLink(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已售出</span>' : '') + '</div>' +
+            '<div>' + person(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已售出</span>' : '') + '</div>' +
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
             (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '" data-price="' + esc(c.price === null || c.price === undefined ? '' : c.price) + '">' +
               (c.price === null || c.price === undefined ? '我想要' : Number(c.price) === 0 ? '免費索取' : '購買 ' + esc(price(c.price))) + '</button>' : '') +
