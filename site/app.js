@@ -4424,7 +4424,7 @@
       out.push(
         '<div class="shelf-actions">' +
           '<a class="btn primary" href="#/scan">拍照加書</a>' +
-          (Shelf.remote() ? '<button class="btn" type="button" id="shelf-share" hidden>分享個人主頁</button>' : '') +
+          (Shelf.remote() ? '<button class="btn" type="button" id="shelf-share" hidden>分享書架</button>' : '') +
           '<button class="btn" id="shelf-export">匯出 JSON</button>' +
           '<label class="btn" for="shelf-import">匯入 JSON<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '</div>' +
@@ -4523,17 +4523,17 @@
     if (share) Market.me().then(function (me) {
       var url = location.origin + UserUrl.href(me);
       var note = document.getElementById('shelf-public');
-      share.hidden = false;
+      share.hidden = me.shelf_private; // the page would not show it
       share.addEventListener('click', function () {
         copyText(url).then(function (ok) {
           share.textContent = ok ? '已複製連結 ✓' : '請手動複製';
-          if (!ok) window.prompt('複製這個連結來分享個人主頁：', url);
-          setTimeout(function () { share.textContent = '分享個人主頁'; }, 2500);
+          if (!ok) window.prompt('複製這個連結來分享書架：', url);
+          setTimeout(function () { share.textContent = '分享書架'; }, 2500);
         });
       });
       if (!note) return;
       note.innerHTML = me.shelf_private
-        ? '你的書架現時不公開，個人主頁不會顯示這些書。可在<a href="#/me">我的帳戶</a>更改。'
+        ? '你的書架現時不公開，所以不能分享。可在<a href="#/me">我的帳戶</a>設為公開。'
         : '書架會顯示在你的個人主頁，但不包括你記下的標價。可在<a href="#/me">我的帳戶</a>設為不公開。';
       note.hidden = false;
     }).catch(function () { /* the shelf itself works without it */ });
