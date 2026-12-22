@@ -231,6 +231,11 @@
     });
   }
 
+  /* Refused because the profile lacks what a buyer or seller must have. */
+  function needsProfile(err) {
+    return !!err && /phone number|FPS ID to your profile/.test(err.message || '');
+  }
+
   /* Errors the reader can act on get said in words; a signed-out error
      sends them to sign in and back again. */
   function handle(err, host) {
@@ -252,7 +257,7 @@
       location.hash = '#/signin';
       return;
     }
-    if (err && /phone number|FPS ID to your profile/.test(err.message || '')) {
+    if (needsProfile(err)) {
       // Buying or listing a book needs a phone number for the courier, and
       // listing a priced one needs an FPS ID to be paid to. Send them to fill it
       // in, and back here afterwards.
@@ -877,6 +882,14 @@
         formHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">已加入目錄。填寫價錢和書況，就可以讓其他書友購買或索取。</p>');
         listForm(formHost, id);
         host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (signedIn()) {
+        var draft = takeDraft(id);
+        if (draft) {
+          var draftHost = host.querySelector('#mk-form-host');
+          draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「上架」，其他書友才會看到這本書。</p>');
+          listForm(draftHost, id, draft);
+          host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       }
     }, function () {
       host.remove(); // the record still stands on its own
@@ -897,7 +910,35 @@
     }, function (err) { b.disabled = false; handle(err, host); });
   }
 
-  function listForm(host, bookId) {
+  /* A listing not finished yet: carried from 我的書架 to the book page, and
+     kept while the seller is away adding the phone number or FPS ID that
+     listing needs. Without it they came back to a page with no form, and
+     what they had typed was gone. */
+  var DRAFT = 'market.listDraft';
+
+  function keepDraft(bookId, fields) {
+    try { sessionStorage.setItem(DRAFT, JSON.stringify({ id: bookId, fields: fields || {} })); } catch (e) { /* private mode */ }
+  }
+
+  function takeDraft(bookId) {
+    try {
+      var d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null');
+      if (!d || d.id !== bookId) return null;
+      sessionStorage.removeItem(DRAFT);
+      return d.fields || {};
+    } catch (e) { return null; }
+  }
+
+  /** Opens a book's page with the listing form ready, at this price. */
+  function openListing(bookId, askingPrice) {
+    keepDraft(bookId, { price: typeof askingPrice === 'number' ? askingPrice : null });
+    var to = '#/book/' + encodeURIComponent(bookId);
+    // Already on the page: the hash would not change, so nothing would draw.
+    if (location.hash === to) window.dispatchEvent(new HashChangeEvent('hashchange'));
+    else location.hash = to;
+  }
+
+  function listForm(host, bookId, draft) {
     loadMe().then(function (u) {
       host.innerHTML = '<form class="mk-form" id="mk-copy">' +
         '<label><span>價錢 (HK$)</span><input name="price" type="number" min="0" step="1" inputmode="decimal" placeholder="0 = 免費送出；留空 = 未定價"></label>' +
@@ -911,21 +952,30 @@
         '<label><span>備註</span><textarea name="note" rows="2" maxlength="1000" placeholder="例如：有筆記、書腰齊全"></textarea></label>' +
         '<button class="btn primary" type="submit">上架</button></form>';
       var form = host.querySelector('#mk-copy');
+      ['price', 'condition', 'delivery', 'district', 'note'].forEach(function (k) {
+        if (draft && draft[k] !== null && draft[k] !== undefined) form[k].value = draft[k];
+      });
       form.addEventListener('submit', function (e) {
         e.preventDefault();
-        call('POST', '/api/copies', {
-          book_id: bookId,
+        var fields = {
           price: form.price.value === '' ? null : Number(form.price.value),
           condition: form.condition.value,
           delivery: form.delivery.value,
           district: form.district.value,
           note: form.note.value,
-        }).then(function (d) {
+        };
+        call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields)).then(function (d) {
           host.innerHTML = '<p>已上架。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
           setTimeout(function () { location.reload(); }, 1200);
-        }, function (err) { handle(err, form); });
+        }, function (err) {
+          if (needsProfile(err) || (err && err.status === 401)) keepDraft(bookId, fields);
+          handle(err, form);
+        });
       });
-    }, function (err) { handle(err, host); });
+    }, function (err) {
+      if (draft) keepDraft(bookId, draft);
+      handle(err, host);
+    });
   }
 
   /* ---------------------------------------------------------------- community records */
@@ -1009,6 +1059,7 @@
     handles: handles,
     render: render,
     decorateDetail: decorateDetail,
+    openListing: openListing,
     isCommunity: isCommunity,
     communityRecord: communityRecord,
     COMMUNITY_DATASET: {

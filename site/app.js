@@ -818,8 +818,11 @@
 
   /**
    * Asks what the book should sell for, pre-filled with its catalogue price.
-   * Returns the price, or undefined if the reader backed out — null means
-   * they deliberately left it blank.
+   * Returns { price, list }, or undefined if the reader backed out. A null
+   * price means they deliberately left it blank; list is true when they asked
+   * to go on and put the copy up for sale. A price on the shelf is only a
+   * note: it used to read as though the book was now for sale, when no one
+   * else could see it.
    */
   function askPrice(opts) {
     return new Promise(function (resolve) {
@@ -845,29 +848,33 @@
         'value="' + (value === null ? '' : value) + '" placeholder="未定價"></span></label>' +
         '<p class="pd-hint">' +
         (original !== null ? '原價 ' + money(original, opts.currency || 'HKD') + '，可自行調整。' : '目錄沒有記錄原價。') +
-        '留空表示暫不標價。</p>' +
+        '留空表示暫不標價。' +
+        (canList() ? '<br><strong>標價不等於上架</strong>：書架上的書不會自動出售，要讓書友買到，請按「上架出售」。' : '') + '</p>' +
         '<menu>' +
-        '<button value="cancel" class="btn">取消</button>' +
+        // Not a submit button: Enter presses the first of those.
+        '<button type="button" class="btn" id="pd-cancel">取消</button>' +
         '<button value="ok" class="btn primary">' + (opts.editing ? '儲存' : '加入書架') + '</button>' +
+        (canList() ? '<button value="list" class="btn">上架出售</button>' : '') +
         '</menu></form>';
+      dlg.returnValue = '';
+      dlg.querySelector('#pd-cancel').addEventListener('click', function () { dlg.close('cancel'); });
 
       var input = dlg.querySelector('#pd-price');
       var settled = false;
 
-      function finish(ok) {
+      function finish(ok, list) {
         if (settled) return;
         settled = true;
         dlg.removeEventListener('close', onClose);
         if (!ok) return resolve(undefined);
         var raw = input.value.trim();
-        if (raw === '') return resolve(null);
-        var n = Number(raw);
-        resolve(isNaN(n) || n < 0 ? null : n);
+        var n = raw === '' ? NaN : Number(raw);
+        resolve({ price: isNaN(n) || n < 0 ? null : n, list: list });
       }
 
       function onClose() {
         // Esc, or the backdrop — treated as backing out.
-        finish(dlg.returnValue === 'ok');
+        finish(dlg.returnValue === 'ok' || dlg.returnValue === 'list', dlg.returnValue === 'list');
       }
 
       dlg.addEventListener('close', onClose);
@@ -875,6 +882,11 @@
       input.focus();
       input.select();
     });
+  }
+
+  /** Whether copies can be put up for sale here at all (sign-in configured). */
+  function canList() {
+    return !!(window.Market && Market.enabled && Market.enabled() && Market.openListing);
   }
 
   function updateShelfCount() {
@@ -2469,10 +2481,11 @@
 
       if (!Shelf.canWrite()) return;
       // Adding asks what it should sell for, starting from the catalogue price.
-      askPrice({ title: displayTitle(row), original: row.price, currency: row.currency }).then(function (price) {
-        if (price === undefined) return; // backed out
-        if (!Shelf.add(id, price)) return;
+      askPrice({ title: displayTitle(row), original: row.price, currency: row.currency }).then(function (answer) {
+        if (!answer) return; // backed out
+        if (!Shelf.add(id, answer.price)) return;
         if (!el.shelf.hidden) renderShelf();
+        if (answer.list) Market.openListing(id, answer.price);
       });
     });
     return b;
@@ -4278,7 +4291,8 @@
           '<label class="btn" for="shelf-import">匯入 JSON<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '</div>' +
           (Shelf.remote()
-            ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。</p>'
+            ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
+              '書架上的書和標價不會自動上架；要賣或送出，請按書下面的「上架出售」。</p>'
             : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
       );
     } else {
@@ -4339,13 +4353,27 @@
         currency: row.currency,
         current: price,
         editing: true,
-      }).then(function (next) {
-        if (next === undefined) return;
-        Shelf.setPrice(row.id, next);
+      }).then(function (answer) {
+        if (!answer) return;
+        Shelf.setPrice(row.id, answer.price);
         renderShelf();
+        if (answer.list) Market.openListing(row.id, answer.price);
       });
     });
     wrap.appendChild(edit);
+
+    if (canList()) {
+      var list = document.createElement('button');
+      list.type = 'button';
+      list.className = 'price-edit';
+      list.textContent = '上架出售';
+      list.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        Market.openListing(row.id, price);
+      });
+      wrap.appendChild(list);
+    }
     return wrap;
   }
 
