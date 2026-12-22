@@ -86,7 +86,7 @@ function appLink(facet, value) {
 /* ------------------------------------------------------------- scope set */
 
 /* Every record of the catalogue, from the shards in git, sorted into books.
- * `isbns` have a page at /book/<isbn>; `volumes` are the ids of the later
+ * `isbns` have a page at /isbn/<isbn>; `volumes` are the ids of the later
  * volumes of a set, which share their ISBN with that page and are not on it. */
 function catalogue(manifest) {
   const byIsbn = new Map();
@@ -433,7 +433,7 @@ function main() {
   if (process.env.BOOK_PAGES === '1') {
     for (let i = 0; i < isbns.length; i += SITEMAP_MAX) {
       const name = 'sitemap-books-' + (i / SITEMAP_MAX + 1) + '.xml.gz';
-      const part = isbns.slice(i, i + SITEMAP_MAX).map((isbn) => ORIGIN + '/book/' + isbn);
+      const part = isbns.slice(i, i + SITEMAP_MAX).map((isbn) => ORIGIN + BookUrl.at(isbn));
       fs.writeFileSync(path.join(DEST, name), zlib.gzipSync(sitemap(part)));
       maps.push(name);
     }

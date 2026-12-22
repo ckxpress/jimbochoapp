@@ -2,7 +2,7 @@
 #
 # Everything here is public book metadata and meant to be found.
 #
-# Each book has a page at /book/<isbn>, written by workers/search/page.js.
+# Each book has a page at /isbn/<isbn> or /book/b<number>, written by workers/search/page.js.
 # The browsable scopes have one each too — per publisher, category, dataset,
 # year and language — generated at publish time by tools/build-pages.js.
 # Both are listed in the sitemap, and /browse/ is the index of the scopes.

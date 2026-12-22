@@ -1,5 +1,5 @@
 /**
- * The address of a book: /book/<ISBN>, or /book/b<number> when the ISBN
+ * The address of a book: /isbn/<ISBN>, or /book/b<number> when the ISBN
  * cannot name it. One implementation for the browser, the Worker and the
  * build, because a link one of them writes must be a page the others know.
  *
@@ -60,7 +60,7 @@
   /**
    * Splits every record of one ISBN into books. Each book is a list of its
    * records, the one that represents it first; the first book is the one at
-   * /book/<ISBN>.
+   * /isbn/<ISBN>.
    */
   function books(rows) {
     var sorted = rows.slice().sort(byRank);
@@ -120,13 +120,24 @@
     return encodeURIComponent(id).replace(/%3A/g, ':');
   }
 
+  /** The address for a key: an ISBN, b<number> or an id. */
+  function at(key) {
+    return (/^\d{13}$/.test(key) ? '/isbn/' : '/book/') + key;
+  }
+
+  /** The key in an address, still encoded, or null if it is not a book's. */
+  function keyIn(pathname) {
+    var m = /^\/(?:isbn|book)\/([^/]+)\/?$/.exec(pathname);
+    return m ? m[1] : null;
+  }
+
   /**
    * The best address a record alone can give. `path` is set by the search
    * API, and `vol` by the build on the later volumes of a set. An id always
    * works as an address: it leads on to the book's own.
    */
   function href(row) {
-    return '/book/' + (row.path || (!row.vol && isbnOf(row)) || encodeId(row.id));
+    return at(row.path || (!row.vol && isbnOf(row)) || encodeId(row.id));
   }
 
   function isbn13(s) {
@@ -139,7 +150,7 @@
     return d + ((10 - (sum % 10)) % 10);
   }
 
-  /** What /book/<key> asks for: { isbn }, { number } or { id }. */
+  /** What a key asks for: { isbn }, { number } or { id }. */
   function parse(key) {
     key = String(key || '');
     if (key.indexOf(':') !== -1) return { id: key };
@@ -150,7 +161,7 @@
 
   var api = {
     isbnOf: isbnOf, books: books, sameBook: sameBook, combine: combine,
-    encodeId: encodeId, href: href, parse: parse, titleOf: titleOf,
+    encodeId: encodeId, at: at, keyIn: keyIn, href: href, parse: parse, titleOf: titleOf,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.BookUrl = api;

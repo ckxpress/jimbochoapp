@@ -430,7 +430,7 @@
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       var a = e.target.closest && e.target.closest('a[href]');
       if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
-      var inApp = a.pathname.indexOf('/book/') === 0 || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
+      var inApp = BookUrl.keyIn(a.pathname) !== null || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
       if (!inApp) return;
       e.preventDefault();
       go(a.href);
@@ -448,15 +448,15 @@
 
   /* ---------------- routing ---------------- */
 
-  /* A book has a real path, /book/<isbn>, which the server can answer and a
+  /* A book has a real path, /isbn/<isbn> or /book/b<number>, which the server can answer and a
      search engine can list. Every other view is a hash on '/'. */
 
   var routed = null; // the address last drawn
 
-  /** What follows /book/ in the address, or null on any other view. */
+  /** The book the address names, or null on any other view. */
   function bookKey() {
-    var m = /^\/book\/([^/]+)\/?$/.exec(location.pathname);
-    return m ? decodeKey(m[1]) : null;
+    var key = BookUrl.keyIn(location.pathname);
+    return key === null ? null : decodeKey(key);
   }
 
   function decodeKey(text) {
@@ -474,7 +474,7 @@
    */
   function tidyAddress() {
     var old = /^#\/book\/([^?]+)/.exec(location.hash);
-    if (old) history.replaceState(null, '', '/book/' + BookUrl.encodeId(decodeKey(old[1])));
+    if (old) history.replaceState(null, '', BookUrl.at(BookUrl.encodeId(decodeKey(old[1]))));
     else if (!onHome() && location.hash.indexOf('#/') === 0) history.replaceState(null, '', '/' + location.hash);
   }
 
@@ -3327,8 +3327,8 @@
       var book = found.book;
       var ids = found.same.map(function (r) { return r.id; });
       // Arrived by a record's id or an old link: show the address to share.
-      if (location.pathname !== '/book/' + found.path) {
-        history.replaceState(null, '', '/book/' + found.path);
+      if (location.pathname !== BookUrl.at(found.path)) {
+        history.replaceState(null, '', BookUrl.at(found.path));
         routed = location.href;
       }
       setCanonical(found.path);
@@ -3370,7 +3370,7 @@
       tag.rel = 'canonical';
       document.head.appendChild(tag);
     }
-    tag.href = 'https://justbooks.store/book/' + path;
+    tag.href = 'https://justbooks.store' + BookUrl.at(path);
   }
 
   /**

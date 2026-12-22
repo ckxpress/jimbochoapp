@@ -1,8 +1,8 @@
 /**
- * justbooks.store/book/<key>, as a page.
+ * justbooks.store/isbn/<isbn> and /book/<key>, as pages.
  *
  * The site is static files on GitHub Pages and this Worker sits in front of
- * /book/* only (the route is set in the Cloudflare dashboard; docs/book-urls.md).
+ * /isbn/* and /book/* only (the routes are set in the Cloudflare dashboard; docs/book-urls.md).
  * It takes the site's own index.html and writes the book into it: the title
  * and cover a shared link previews with, the canonical address and schema.org
  * data for search engines, and the record itself, so the app draws the page
@@ -28,7 +28,7 @@ async function siteShell() {
 export async function bookPage(request, env, shell = siteShell) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
   const url = new URL(request.url);
-  let key = url.pathname.replace(/^\/book\/?/, '').replace(/\/$/, '');
+  let key = url.pathname.replace(/^\/(isbn|book)\/?/, '').replace(/\/$/, '');
   try { key = decodeURIComponent(key); } catch (err) { /* not encoded properly: no such book */ }
   if (!key) return redirect('/');
 
@@ -42,7 +42,7 @@ export async function bookPage(request, env, shell = siteShell) {
     console.error('book page', key, err && err.message);
     failed = true;
   }
-  if (book && url.pathname !== '/book/' + book.path) return redirect('/book/' + book.path + url.search);
+  if (book && url.pathname !== BookUrl.at(book.path)) return redirect(BookUrl.at(book.path) + url.search);
 
   const html = await shell();
   return new Response(request.method === 'HEAD' ? null : book ? render(html, book) : plain(html), {
@@ -79,7 +79,7 @@ export function render(html, book) {
   const by = [row.authors, row.publisher, row.year].filter(Boolean).join(' · ');
   const isbn = BookUrl.isbnOf(row);
   const desc = [by, isbn && 'ISBN ' + isbn, '在義守書店查看資料、購買或轉讓二手書。'].filter(Boolean).join('。').replace(/。。/g, '。');
-  const url = SITE + '/book/' + book.path;
+  const url = SITE + BookUrl.at(book.path);
   const image = /^https:\/\//.test(row.cover || '') ? row.cover : SITE + '/icons/icon-512.png';
 
   html = put(html, /<title>[^<]*<\/title>/, '<title>' + esc(title) + ' — 義守書店</title>');
@@ -105,7 +105,7 @@ export function render(html, book) {
       (isbn ? '<p>ISBN ' + isbn + '</p>' : '') +
       (book.siblings.length
         ? '<ul class="siblings">' + book.siblings.map((s) =>
-          '<li><a href="/book/' + esc(s.path) + '">' + esc(BookUrl.titleOf(s)) + '</a></li>').join('') + '</ul>'
+          '<li><a href="' + esc(BookUrl.at(s.path)) + '">' + esc(BookUrl.titleOf(s)) + '</a></li>').join('') + '</ul>'
         : '') +
       '</div></div>\n      <script type="application/json" id="book-data">' + embed(book) + '</script>');
   return html;
