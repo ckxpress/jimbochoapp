@@ -857,8 +857,24 @@ mark {
   display: none;
 }
 .grid.list .card-body {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
+  align-self: stretch;
   min-width: 0;
+}
+/* The tags on the left and 我有 on the right, at the bottom of the row even
+   when the text is shorter than the cover. */
+.card-foot {
+  display: flex;
+  flex-wrap: wrap; /* on a very narrow phone 我有 drops under the ISBN */
+  align-items: flex-end;
+  gap: 6px 10px;
+  margin-top: auto;
+}
+.card-notes {
+  flex: 1 1 0;
+  min-width: min-content;
 }
 .grid.list .card-title {
   font-size: 16px;
@@ -1326,8 +1342,8 @@ a.tag-link:focus-visible {
   font-weight: 700;
 }
 .own-inline {
-  align-self: flex-start;
-  margin-top: 8px;
+  flex: none;
+  margin-left: auto;
   font: inherit;
   font-size: 12.5px;
   color: var(--text-soft);
