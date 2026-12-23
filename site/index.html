@@ -230,10 +230,11 @@
     <main id="app">
       <!-- Browse view -->
       <div id="browse-view">
-        <!-- Narrow screens only. 瀏覽 is here as the panel starts folded, and
-             in the panel's heading on a wide screen. The result count moves
-             in here beside the buttons; on a wide screen it stays in the
-             toolbar next to the sort control, and this whole row is hidden. -->
+        <!-- Narrow screens only: the panel starts folded, so the switch is
+             here rather than in its heading. 瀏覽 is a real path, not a hash
+             route: see #scopes-view. The result count moves in here beside the
+             buttons; on a wide screen it stays in the toolbar next to the sort
+             control, and this whole row is hidden. -->
         <div class="browse-head" id="browse-head">
           <button class="filters-toggle btn on" id="filters-toggle" type="button" aria-expanded="false">
             篩選 <span class="badge" id="filters-count" hidden>0</span>
@@ -243,12 +244,13 @@
 
         <aside class="sidebar" id="sidebar" aria-label="篩選">
           <div class="sidebar-head">
+            <!-- On a wide screen the switch is here, where .browse-head has it
+                 on a narrow one and on 瀏覽 itself. The plain heading is for
+                 the folded panel, which has the switch above it. -->
             <h2>篩選</h2>
+            <span class="btn on" aria-current="page">篩選</span>
+            <a class="btn" href="/browse/">瀏覽</a>
             <span class="sidebar-reset">（<button class="linkish" id="clear-filters" type="button">重設</button>）</span>
-            <!-- A real path, not a hash route: see #scopes-view. The footer
-                 link below is what a crawler needs; this is what a reader
-                 needs, since the footer sits past the whole results grid. -->
-            <a class="linkish sidebar-browse" href="/browse/">瀏覽</a>
           </div>
           <div id="facets"></div>
         </aside>

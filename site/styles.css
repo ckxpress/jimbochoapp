@@ -357,7 +357,8 @@ a {
   grid-column: 1 / -1;
 }
 /* 篩選 | 瀏覽: which of the two is on screen. */
-.browse-head .btn.on {
+.browse-head .btn.on,
+.sidebar-head .btn.on {
   border-color: var(--text);
   font-weight: 600;
 }
@@ -443,17 +444,17 @@ a {
 }
 .sidebar-head {
   display: flex;
-  align-items: baseline;
-  margin-bottom: 10px;
-  font-size: 13px;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
 }
 .sidebar-reset {
-  color: var(--text-faint);
-}
-.sidebar-browse {
   margin-left: auto;
+  color: var(--text-faint);
+  font-size: 13px;
 }
 .sidebar h2 {
+  display: none;
   font: 600 12px/1 var(--sans);
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1209,8 +1210,18 @@ a.tag-link:focus-visible {
     gap: 14px;
     flex-wrap: wrap;
   }
-  .sidebar-browse {
+  .sidebar-head {
+    gap: 0;
+    margin-bottom: 10px;
+  }
+  .sidebar-head .btn {
     display: none;
+  }
+  .sidebar h2 {
+    display: block;
+  }
+  .sidebar-reset {
+    margin-left: 0;
   }
   .filters-toggle {
     display: inline-flex;
