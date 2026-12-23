@@ -25,7 +25,9 @@ class MainViewController: UIViewController {
         fill(with: site.view, from: view.safeAreaLayoutGuide.topAnchor)
         site.didMove(toParent: self)
 
-        // The very screen iOS shows before the app has started.
+        // The very screen iOS shows before the app has started. The page draws it
+        // too (#splash in site/index.html), and its sizes are that stylesheet's:
+        // change one and the words jump at the handover.
         if let screen = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view {
             fill(with: screen, from: view.topAnchor)
             launch = screen

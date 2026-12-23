@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- 義守書店 and 因為義，所以守。, shown by iOS while the app starts and by
-     MainViewController until the page has drawn the same screen (#splash in
-     site/index.html). The sizes are that stylesheet's: change one and the words
-     jump at the handover. "unit" is four of its --u wide. -->
 <document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="22505" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="vc0-00-001">
     <device id="retina6_12" orientation="portrait" appearance="light"/>
     <dependencies>
