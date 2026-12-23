@@ -19,6 +19,7 @@
     "test:books": "node --no-warnings workers/search/book.test.mjs",
     "test:sf": "node tools/sf-points.test.js",
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js && node tools/ean13.test.js",
+    "test:english": "node --no-warnings tools/open-library/english.test.mjs",
     "test:years": "node tools/new-years.test.js",
     "test:ncl": "node tools/ncl-months.test.js",
     "test:manifest": "node tools/manifest.test.js",

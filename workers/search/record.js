@@ -105,7 +105,8 @@ export function buildCommunityRecord(input) {
   };
   // The Open Library edition its details came from, when they did (lookup.js).
   if (/^OL\d+M$/.test(input.openlibrary || '')) rec.openlibrary = input.openlibrary;
-  rec.description = N.buildDescription(rec);
+  // The generated one says a book was published in Hong Kong; these were not.
+  rec.description = rec.openlibrary ? null : N.buildDescription(rec);
   rec.copyright = N.buildCopyright(rec);
   return rec;
 }

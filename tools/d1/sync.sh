@@ -101,10 +101,10 @@ done
 echo
 echo "Verifying…"
 npx wrangler d1 execute "$DB_NAME" --remote --yes --command \
-  "SELECT (SELECT COUNT(*) FROM books) AS books, (SELECT COUNT(*) FROM books_fts) AS fts;"
+  "SELECT (SELECT COUNT(*) FROM books) AS books, (SELECT COUNT(*) FROM books_fts) AS fts, (SELECT COUNT(*) FROM books WHERE rowid < 500000000000) AS from_build;"
 echo
-echo "Both counts should be equal, and should match the build:"
-node -e 'console.log("  " + require("./build/d1/sync/plan.json").chunks.length + " chunks; build has " + require("child_process").execFileSync("sqlite3", ["site/data/books.db", "SELECT COUNT(*) FROM books;"]).toString().trim() + " books.")'
+echo "The first two should be equal, and the third should match the build:"
+[ -f site/data/books.db ] && node -e 'console.log("  " + require("./build/d1/sync/plan.json").chunks.length + " chunks; build has " + require("child_process").execFileSync("sqlite3", ["site/data/books.db", "SELECT COUNT(*) FROM books;"]).toString().trim() + " books.")'
 echo
 echo "Statistics are a snapshot of the data, so they are refreshed too:"
 echo "  npx wrangler d1 execute $DB_NAME --remote --yes --file=build/d1/stats.sql"

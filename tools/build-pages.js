@@ -29,6 +29,7 @@ const path = require('path');
    catalogue and the file this writes cannot disagree. */
 const zlib = require('zlib');
 const BookUrl = require('../site/book-url.js');
+const { FACET_LIMIT } = require('../site/schema.js');
 const { scopeSlug, SCOPE_PLACEHOLDERS, SCOPE_DIR } = require('../site/scope-path.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -133,6 +134,74 @@ async function numberKeys(api, ids) {
   return numbers.map(BookUrl.numberKey);
 }
 
+/* The counts search answers with, as "scope|facet" -> value -> n, or null
+ * without an answer: the site then publishes with the counts of its own files.
+ * Those lack the books that live only in D1 (tools/d1/outside.js). */
+async function liveCounts(api) {
+  const counts = new Map();
+  try {
+    for (let after = 0; after !== null;) {
+      const res = await fetch(api + '/api/facet-counts?after=' + after, { signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const page = await res.json();
+      for (const [scope, facet, value, n] of page.counts) {
+        const list = scope + '|' + facet;
+        if (!counts.has(list)) counts.set(list, new Map());
+        counts.get(list).set(value, n);
+      }
+      after = page.next;
+    }
+  } catch (err) {
+    console.error('! no live counts (' + err.message + '): publishing the counts of the last rebuild');
+    return null;
+  }
+  return counts.has('|dataset') ? counts : null;
+}
+
+const wholeCatalogue = (counts) => [...counts.get('|dataset').values()].reduce((a, b) => a + b, 0);
+
+/* Brings one precomputed view up to those counts. `scope` is '' or
+ * "<facet>:<value>", as in facet_counts. */
+function recount(counts, scope, view) {
+  const facet = scope.slice(0, scope.indexOf(':'));
+  const total = scope ? (counts.get('|' + facet) || new Map()).get(scope.slice(facet.length + 1)) : wholeCatalogue(counts);
+  if (total) view.total = total;
+  for (const [key, list] of Object.entries(view.facets || {})) {
+    // A facet is never narrowed by itself: see precomputedFacets().
+    const within = scope && key !== facet ? scope : '';
+    const live = counts.get(within + '|' + key);
+    if (!live) continue;
+    const values = new Map(list.map((o) => [String(o.v), o.n]));
+    for (const [v, n] of live) if (!within || values.has(v)) values.set(v, n);
+    view.facets[key] = [...values].map(([v, n]) => ({ v, n })).sort((a, b) => b.n - a.n).slice(0, FACET_LIMIT);
+  }
+}
+
+/* The same for the files the app fetches: its opening views, one per scope,
+ * and the complete lists behind the filter panel's search boxes. */
+function recountFiles(manifest, counts) {
+  const dir = path.join(DEST, 'data');
+  const edit = (file, change) => {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify(change(data) || data));
+  };
+  for (const [scope, file] of Object.entries(manifest.pages.scopes)) {
+    const name = path.join(dir, manifest.pages.dir, file + '.json');
+    if (fs.existsSync(name)) edit(name, (view) => recount(counts, scope, view));
+  }
+  if (manifest.firstPage) {
+    edit(path.join(dir, manifest.firstPage.file), (data) => {
+      for (const [lang, view] of Object.entries(data.scopes)) recount(counts, lang && 'language:' + lang, view);
+    });
+  }
+  for (const facet of Object.keys((manifest.facetLists || {}).counts || {})) {
+    const live = counts.get('|' + facet);
+    if (!live) continue;
+    edit(path.join(dir, manifest.facetLists.dir, facet + '.json'), (pairs) =>
+      [...new Map([...pairs, ...live])].sort((a, b) => b[1] - a[1]));
+  }
+}
+
 /* Marks those volumes in the precomputed views the app opens with, which
  * otherwise have only the ISBN to link by. Rows from the API know already. */
 function markVolumes(manifest, volumes) {
@@ -150,7 +219,7 @@ function markVolumes(manifest, volumes) {
   }
 }
 
-function scopeList(manifest) {
+function scopeList(manifest, counts) {
   const seen = new Map();   // slug path -> scope, to catch collisions
   const out = [];
 
@@ -164,6 +233,7 @@ function scopeList(manifest) {
 
     const data = readPage(manifest, file);
     if (!data) continue;
+    if (counts) recount(counts, key, data);
     if (data.total < MIN_BOOKS) continue;
 
     let dir = spec.dir + '/' + scopeSlug(value);
@@ -400,7 +470,12 @@ async function main() {
   const { isbns, volumes, unnamed } = catalogue(manifest);
   markVolumes(manifest, volumes);
 
-  const scopes = scopeList(manifest);
+  const counts = await liveCounts(manifest.api);
+  if (counts) {
+    recountFiles(manifest, counts);
+    manifest.totalBooks = wholeCatalogue(counts);
+  }
+  const scopes = scopeList(manifest, counts);
   for (const s of scopes) for (const row of s.rows) if (volumes.has(row.id)) row.vol = 1;
   for (const s of scopes) s.name = displayName(s);
 

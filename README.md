@@ -57,6 +57,7 @@ browser ─┬─► GitHub Pages            the site, and precomputed browse vi
 | `workers/search/` | The API Worker: search, book pages, marketplace, payments, photo reading |
 | `tools/` | Scripts that import, build, check and publish the catalogue |
 | `tools/adapters/` | One module for each source format |
+| `tools/open-library/` | Picks the most read English books from Open Library's dumps and loads them into D1 |
 | `tools/d1/` | The D1 tables, and the scripts that keep them in step with the catalogue |
 | `sources/` | Source files that are kept in the repository |
 | `datasets.json` | Which sources to import, and how |
@@ -89,6 +90,7 @@ npm run test:market     # accounts, listings, orders and payments
 npm run test:books      # book pages and addresses
 npm run test:worker     # what a search costs in database reads
 npm run test:sf         # SF pickup points
+npm run test:english    # which English titles are loaded, and their counts
 npm run test:scan       # photo and barcode matching
 npm run test:covers     # cover lookup
 npm run test:manifest   # the published manifest
@@ -96,7 +98,7 @@ npm run test:years      # adding each new year's sources
 npm run test:ncl        # Taiwan's monthly files
 ```
 
-Pull requests that touch the Worker run the first four on GitHub.
+Pull requests that touch the Worker run the first five on GitHub.
 
 ## The catalogue
 
@@ -113,7 +115,8 @@ Pull requests that touch the Worker run the first four on GitHub.
 These are the figures from the rebuild of 22 December 2026. Current ones are in
 [`site/data/manifest.json`](site/data/manifest.json). About one record in five
 (95,064) has a real cover; the rest get a generated one. Books added by members
-are kept in D1 and are not counted here.
+are kept in D1 and are not counted here, and neither are the English titles
+from Open Library that the English titles workflow loads there.
 
 ### Import data
 
@@ -146,6 +149,7 @@ GitHub Actions does all of it:
 | Deploy API Worker | when the Worker changes on `main` | Tests it, updates the tables, deploys to Cloudflare |
 | Refresh 3ook availability | daily | Updates the links to 3ook.com |
 | Rebuild catalogue | weekly for 3ook.com, monthly for every source | Imports, rebuilds the database, updates D1 and R2, publishes |
+| English titles | by hand | Adds the most read English books on Open Library to search, or removes them. By default it only shows the plan |
 
 Deploying the Worker and rebuilding the catalogue need repository secrets. They
 are listed at the top of each file in [`.github/workflows/`](.github/workflows),

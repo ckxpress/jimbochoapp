@@ -45,6 +45,8 @@ add('hkpl-2017:2017-1', '9789888317851', '茶葉全書. 上');
 add('ncl-holdings:005345438', '', '舊書');
 add('ncl-nbinet:古文字-2013', '', '</script><b>"$&"</b>');
 add('hkpl-2025:1', '9789620701238', '香港文學史');
+add('open-library:OL26836265M', '9780735211292', 'Atomic Habits', { authors: 'James Clear, Someone Else', publisher: 'Avery', year: 2018 });
+db.exec("INSERT INTO facet_counts VALUES ('', 'dataset', 'ncl-2026', 9), ('language:en', 'year', '2018', 1)");
 db.exec(read('tools', 'd1', 'book-numbers.sql'));
 
 let failures = 0;
@@ -140,6 +142,21 @@ check('HEAD', r.status === 200 && r.html === '', r);
 const down = { DB: { prepare() { throw new Error('D1 is down'); } } };
 let res = await bookPage(new Request(at('9786267792230')), down, shell);
 check('a database fault is a 503 with the app', res.status === 503 && (await res.text()).includes('app.js'), res.status);
+
+/* ---- a title loaded from Open Library, which is only its row */
+d = await api('/api/record?key=9780735211292');
+check('an Open Library title has a full record of its own', d.path === '9780735211292' && d.doc === null &&
+  d.full.authors.length === 2 && d.full.authors[0].name === 'James Clear' && d.full.isbns[0].isbn13 === '9780735211292' &&
+  d.full.openlibrary === 'OL26836265M' && !d.full.description, d);
+d = await get('/isbn/9780735211292');
+check('and a page', d.status === 200 && d.html.includes('Atomic Habits'), d.status);
+
+/* ---- the counts, for the site build */
+d = await api('/api/facet-counts');
+check('every count is listed, and where the next page starts', d.counts.length === 2 && d.next === null &&
+  JSON.stringify(d.counts[1]) === '["language:en","year","2018",1]', d);
+d = await api('/api/facet-counts?after=1');
+check('from there on', d.counts.length === 1, d);
 
 /* ---- before the numbers table exists */
 db.exec('DROP TABLE book_numbers');

@@ -8,6 +8,8 @@
  *
  *   node tools/d1/sync.js <database-name>
  *   node tools/d1/sync.js <database-name> --dry   plan only, apply nothing
+ *   node tools/d1/sync.js <database-name> --facets   the counts alone, after
+ *                                 tools/open-library has added or removed books
  *
  * Why this exists: a full re-import is 4,748,153 writes, and the D1 free plan
  * allows 100,000 a day — 47 days. Yet the three "Rebuild catalogue" commits in
@@ -40,6 +42,8 @@ const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { makeReader, PAGE } = require('./remote.js');
+const Outside = require('./outside.js');
+const { SQL_FACET } = require('../../site/schema.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const DB = path.join(ROOT, 'site', 'data', 'books.db');
@@ -89,14 +93,13 @@ const WITH_DOCS = process.env.D1_DOCS === '1';
 const DOC_STATEMENT_BYTES = 80000;
 const DOC_CHUNK_BYTES = 1500000;
 
-// Books people add on the site; see isCommunity() below.
+// Books people add on the site; see isCommunityFacet() below.
 const COMMUNITY = 'community';
-const COMMUNITY_ROWID_BASE = 1000000000000;
-
 
 const args = process.argv.slice(2);
 const DB_NAME = args[0];
 const DRY = args.includes('--dry');
+const FACETS_ONLY = args.includes('--facets');
 // Read the "remote" side from a SQLite file instead of D1. For rehearsing a
 // sync against a copy before letting it near the live database, and for
 // testing this file at all without spending read quota.
@@ -118,6 +121,14 @@ async function main() {
   if (!fs.existsSync(DB)) throw new Error('No ' + DB + ' — run `npm run build:db` first.');
   reader = makeReader({ dbName: DB_NAME, against: AGAINST });
 
+  if (FACETS_ONLY) {
+    const none = { inserts: [], updates: [], deletes: [], writes: 0 };
+    const facets = diffFacets(readRemoteFacets(), wantedFacets());
+    console.log('  ' + facets.sets.length.toLocaleString() + ' counts change, ' + facets.dels.length.toLocaleString() + ' go');
+    if (!DRY) write(none, facets, null);
+    return;
+  }
+
   console.log('Reading what D1 holds' + (AGAINST ? ' (standing in: ' + AGAINST + ')' : '') + '…');
   const remote = readRemoteBooks();
   console.log('  ' + remote.byId.size.toLocaleString() + ' rows, ' +
@@ -128,7 +139,7 @@ async function main() {
   console.log('  ' + local.size.toLocaleString() + ' rows');
 
   const plan = diffBooks(local, remote);
-  const facets = diffFacets(readRemoteFacets(), readLocalFacets());
+  const facets = diffFacets(readRemoteFacets(), wantedFacets());
 
   const docs = WITH_DOCS ? diffDocs(plan, remote, readRemoteDocs(), readLocalDocHashes()) : null;
 
@@ -151,29 +162,24 @@ async function main() {
 
 /* ---------------------------------------------------------------- reading */
 
-/* Books people add on the site live only in D1 (dataset 'community', rowids
- * from 10^12 — see workers/search/record.js). This build never contains them,
- * so to the diff they would look like rows that disappeared, and the plan
- * would delete every one. They are not the build's to manage: they are left
- * out of the comparison entirely, and their rowids are kept out of the
- * maximum new registry rows are allocated above. */
-function isCommunity(r) {
-  return r.dataset === COMMUNITY || Number(r.rowid) >= COMMUNITY_ROWID_BASE;
-}
+/* Two kinds of book live only in D1: English titles from Open Library (rowids
+ * from 5 x 10^11 — see outside.js) and books people add on the site (from
+ * 10^12 — see workers/search/record.js). This build never contains them, so
+ * to the diff they would look like rows that disappeared, and the plan would
+ * delete every one. They are not the build's to manage: only rows below both
+ * are read, which also keeps theirs out of the maximum that new registry rows
+ * are allocated above. */
 
 /** Every registry row of `books` as D1 holds it, hashed, keyed by id. */
 function readRemoteBooks() {
   const byId = new Map();
   let maxRowid = 0;
-  let community = 0;
   const seen = reader.pageBooks(COLUMNS, (rows) => {
     for (const r of rows) {
-      if (isCommunity(r)) { community++; continue; }
       byId.set(r.id, { rowid: r.rowid, hash: hashRow(r), row: r });
       if (r.rowid > maxRowid) maxRowid = r.rowid;
     }
-  });
-  if (community) console.log('  ' + community.toLocaleString() + ' community rows left alone');
+  }, Outside.ROWID_BASE);
   return { byId: byId, reads: seen.reads, maxRowid: maxRowid };
 }
 
@@ -223,6 +229,32 @@ function readLocalFacets() {
     map.set(facetKey(r), r.n);
   }
   return map;
+}
+
+/** This build's counts, with the English titles D1 holds added to them. */
+function wantedFacets() {
+  const rows = [];
+  let after = Outside.ROWID_BASE - 1;
+  for (;;) {
+    // Four short columns, so a page can be far larger than one of `books`.
+    const page = reader.query(
+      'SELECT rowid, publisher, year, language FROM books WHERE rowid > ' + after +
+      ' AND rowid < ' + Outside.ROWID_END + ' ORDER BY rowid LIMIT 50000'
+    ).rows;
+    if (!page.length) break;
+    for (const r of page) rows.push(r);
+    after = page[page.length - 1].rowid;
+  }
+  if (rows.length) console.log('  ' + rows.length.toLocaleString() + ' titles from Open Library counted in');
+  return Outside.mergeFacets(readLocalFacets(), Outside.countFacets(rows), countOwn);
+}
+
+/** How many of this build's books have each of these values of a facet. */
+function countOwn(facet, values) {
+  const expr = SQL_FACET[facet].replace(/\bb\./g, '');
+  return new Map(localJson(
+    'SELECT ' + expr + ' AS v, COUNT(*) AS n FROM books WHERE ' + expr + ' IN (' + values.map(lit).join(', ') + ') GROUP BY 1'
+  ).map((r) => [r.v, r.n]));
 }
 
 /** rowid -> hash for every detail blob D1 holds; empty before the first load. */
