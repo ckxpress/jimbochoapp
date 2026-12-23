@@ -584,7 +584,6 @@
           '<h1 class="sr-only">我的帳戶</h1><div id="mk-identity"></div>' +
           '<div class="mk-actions"><a class="btn" href="#/requests">交易 ' + (open.length ? '<span class="badge">' + open.length + '</span>' : '') + '</a>' +
           '<a class="btn" href="#/add">新增一本目錄沒有的書</a></div>' +
-          '<h2 class="section-title">個人資料</h2>' +
           '<form class="mk-form" id="mk-profile">' +
           '<label><span>手機號碼</span><span class="mk-mobile">' +
           '<input name="phone_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(tel.code) + '">' +
