@@ -134,7 +134,8 @@ const offline = await until(`location.pathname === '/offline.html' && location.p
 check('without a connection the app says so', offline === '/offline.html', offline);
 await wait(3000);
 shot('6-offline');
-sh('uiautomator dump /sdcard/window.xml');
+// It is sometimes killed on its way out, after writing the file (status 137).
+sh('rm -f /sdcard/window.xml; uiautomator dump /sdcard/window.xml || true');
 const seen = sh('cat /sdcard/window.xml');
 // The page's own text is not in there: a WebView lists it only for a screen reader.
 check('and the launch screen makes way for it', seen.includes('webview') && !seen.includes('因為義') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-600));
