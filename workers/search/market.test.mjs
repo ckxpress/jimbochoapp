@@ -666,6 +666,37 @@ env.OPEN_SIGNUP = '';
   check('a used invite stays', r.json.invites.length === 2, r.json);
   const M = await token('newcomer-m', 'm@example.com');
   r = await callInv('GET', '/api/me', M, codes[0]);
+  const ask = async (email, invite, ip) => {
+    const res = await worker.fetch(new Request('https://api.test/api/signin-check', {
+      method: 'POST', headers: { origin: 'https://justbooks.store', 'content-type': 'application/json', 'cf-connecting-ip': ip || '192.0.2.1' },
+      body: JSON.stringify({ email, invite }),
+    }), env, { waitUntil: () => {} });
+    return { status: res.status, json: await res.json() };
+  };
+  let s = await ask('nobody@example.com');
+  check('sign-in check: an unknown address is told invite only', s.status === 403 && s.json.error === 'invite only', s);
+  s = await ask('B@Example.com');
+  check('sign-in check: a member may sign in, whatever the case', s.status === 200, s);
+  s = await ask('nobody@example.com', codes[1]);
+  check('sign-in check: an unused invite lets a newcomer in', s.status === 200, s);
+  s = await ask('nobody@example.com', codes[0]);
+  check('sign-in check: a used invite is refused as used', s.status === 403 && /used/.test(s.json.error), s);
+  s = await ask('b@example.com', codes[0]);
+  check('sign-in check: a member with a used invite may still sign in', s.status === 200, s);
+  s = await ask('nobody@example.com', codes[2]);
+  check('sign-in check: a withdrawn invite is refused', s.status === 403 && /no such/.test(s.json.error), s);
+  s = await ask('');
+  check('sign-in check: an address is required', s.status === 400, s);
+  for (let i = 0; i < 20; i++) s = await ask('nobody@example.com', '', '2001:db8::' + (i + 1));
+  check('sign-in check: twenty an hour are answered', s.status === 403, s);
+  s = await ask('b@example.com', '', '2001:db8:0:0:1::1');
+  check('sign-in check: then the whole /64 is refused, members or not', s.status === 429, s);
+  s = await ask('b@example.com', '', '2001:db8:0:1::1');
+  check('sign-in check: other connections are not', s.status === 200, s);
+  db.exec("UPDATE signin_checks SET hour = '2026-01-01T00'");
+  s = await ask('b@example.com', '', '2001:db8::1');
+  check('sign-in check: the count starts again next hour', s.status === 200 && db.prepare('SELECT COUNT(*) AS n FROM signin_checks').get().n === 1, s);
+
   check('an invite works once', r.status === 403 && /used/.test(r.json.error), r);
   r = await call('GET', '/api/me', N);
   check('a member stays a member without the invite', r.status === 200, r);

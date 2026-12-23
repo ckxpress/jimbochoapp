@@ -140,6 +140,22 @@
     });
   }
 
+  /* Sending only makes sense to a member or someone with a good invite. Any
+     failure other than a clear no lets the email go, since the API checks
+     again after sign-in. */
+  function mayJoin(email) {
+    var invite = localStorage.getItem(INVITE) || '';
+    return call('POST', '/api/signin-check', { email: email, invite: invite }, false).catch(function (err) {
+      if (err.status === 429) throw new Error('嘗試次數太多，請一小時後再試。');
+      if (err.status !== 403) return;
+      if (invite) localStorage.removeItem(INVITE); // used or withdrawn
+      throw new Error(
+        (/used/.test(err.message) ? '這條邀請連結已經有人用過了，而這個電郵未有帳戶。' :
+          invite ? '這條邀請連結無效，而這個電郵未有帳戶。' : '這個電郵未有帳戶。') +
+        '義守書店目前只限受邀加入，請向已加入的書友索取邀請連結。');
+    });
+  }
+
   function linkCode() {
     var params = new URLSearchParams(location.search);
     if (params.get('mode') === 'signIn' && params.get('oobCode')) return params.get('oobCode');
@@ -411,7 +427,8 @@
       var btn = form.querySelector('button');
       btn.disabled = true;
       status.textContent = '寄出中…';
-      sendLink(form.email.value.trim()).then(function () {
+      var email = form.email.value.trim();
+      mayJoin(email).then(function () { return sendLink(email); }).then(function () {
         status.textContent = '已寄出。請打開電郵中的連結完成登入（可能在垃圾郵件匣）。';
       }, function (err) {
         status.textContent = err.message;

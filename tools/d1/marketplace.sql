@@ -196,6 +196,15 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 CREATE INDEX IF NOT EXISTS idx_invites_inviter ON invites(inviter_uid);
 
+-- How often each connection asked /api/signin-check this clock hour, to stop
+-- a list of addresses being run through it. Past hours are deleted on use.
+CREATE TABLE IF NOT EXISTS signin_checks (
+  ip TEXT NOT NULL,
+  hour TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (ip, hour)
+);
+
 -- The number in /isbn/na<n>, for a book its ISBN cannot name. Handed out by
 -- book-numbers.sql and by addBook(), once, and never reused: people share and
 -- bookmark these addresses, and the rowids in `books` change on a re-import.
