@@ -4755,8 +4755,7 @@
         '<div class="shelf-actions">' +
           '<a class="btn primary" href="#/scan">新增</a>' +
           '<button class="btn shelf-album" type="button" data-photo="album">選擇照片</button>' +
-          '<label class="btn" for="shelf-import">批量匯入<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
-          '<button class="btn" id="shelf-export">匯出</button>' +
+          '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '</div>' +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
@@ -4794,7 +4793,7 @@
         '）。書架本身沒有遺失，稍後再試。</p>';
     });
 
-    if (mine) wireShelfActions(ids);
+    if (mine) wireShelfActions();
   }
 
   /** The price under a book on a shared shelf, for the older links that carry one. */
@@ -4861,7 +4860,7 @@
     });
   }
 
-  function wireShelfActions(ids) {
+  function wireShelfActions() {
     var share = document.getElementById('shelf-share');
     // The address is fetched first: Safari only lets a tap copy text that is
     // already there.
@@ -4876,27 +4875,6 @@
         : '書架會顯示在你的個人主頁。可在<a href="#/me">我的帳戶</a>設為不公開。';
       note.hidden = false;
     }).catch(function () { /* the shelf itself works without it */ });
-
-    document.getElementById('shelf-export').addEventListener('click', function () {
-      var blob = new Blob(
-        [
-          JSON.stringify(
-            {
-              version: 2,
-              owned: ids.map(function (id) { return { id: id, price: Shelf.price(id) }; }),
-            },
-            null,
-            2
-          ),
-        ],
-        { type: 'application/json' }
-      );
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'my-bookshelf.json';
-      a.click();
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-    });
 
     document.getElementById('shelf-import').addEventListener('change', function (e) {
       var file = e.target.files && e.target.files[0];
@@ -4914,7 +4892,7 @@
           });
           renderShelf();
         } catch (err) {
-          alert('無法匯入：' + err.message);
+          alert('無法批量新增：' + err.message);
         }
       };
       reader.readAsText(file);
