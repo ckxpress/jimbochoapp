@@ -1,52 +1,41 @@
-# Contributing to 神保町 · jimbocho.app
+# Contributing to 義守書店 · Just Books
 
-A static catalogue of Hong Kong and Taiwan book metadata — **446,090 books**
-across 16 datasets as of 6 November 2026, aiming eventually at every book
-published in both places.
+[justbooks.store](https://justbooks.store) is a peer-to-peer secondhand bookshop
+on top of a catalogue of Hong Kong and Taiwan books. The [README](README.md)
+says what it does and how the parts fit together. This page is about changing it.
 
-No framework, no npm dependencies, no build step for the site itself. Every
+There is no framework, no npm dependency and no build step for the site. Every
 script uses Node built-ins. If `npm install` ever becomes necessary, something
 has gone wrong.
 
----
-
 ## Running it
 
-**You need no credentials for anything in this guide.** Deploying needs them;
-everything else does not.
-
-### In the browser (works on an iPad)
-
-Click **Code → Codespaces → Create codespace** on GitHub. `.devcontainer/`
-brings up Node 22 and the sqlite3 CLI with FTS5, and forwards port 8080. Then:
+You need no credentials for anything here except deploying.
 
 ```bash
-npm start
-```
-
-This is the only way to work on the project from a tablet: the catalogue cannot
-be built on iPadOS — no Node, no sqlite3, and a `VACUUM` over a 496 MB database.
-
-### Locally
-
-```bash
-git clone git@github.com:ckxpress/justbooks-store.git
+git clone https://github.com/ckxpress/justbooks-store.git
 cd justbooks-store
 npm start          # http://localhost:8080
 ```
 
-Node 12+ and, for database work, `sqlite3` built with FTS5 (`apt install
-sqlite3`; macOS ships one).
+Use Node 22 or later. To build the catalogue database you also need `sqlite3`
+with FTS5 (`apt install sqlite3`; macOS ships one).
 
-`npm start` needs no build. The committed manifest points at the published
-database in R2, which is public, so the site comes up with all 446,090 books
-and you can work on the interface immediately.
+**The local site talks to the live API**, because the committed manifest names
+it. Search works straight away, and so do sign-in and the marketplace: a book
+you list from localhost is really listed. Keep port 8080, which is the only
+local address the API accepts for signed-in requests.
 
-### A smaller clone (site work only)
+### In a browser, including on an iPad
 
-The 156 `site/data/*.full.*.json` shards are 477 MiB of a 769 MiB clone, and
-nothing that runs the site reads them — `tools/publish-dir.sh` strips them from
-every deploy. A blobless partial clone plus sparse-checkout never fetches them:
+On GitHub, choose **Code → Codespaces → Create codespace**. It comes with Node
+22 and `sqlite3`, and forwards port 8080. Then run `npm start`.
+
+### A smaller clone
+
+The `site/data/*.full.*.json` files are 504 MiB of the 715 MiB checked out, and
+running the site does not need them. This skips them, and takes about 260 MiB
+of disk in all:
 
 ```bash
 git clone --filter=blob:none --no-checkout https://github.com/ckxpress/justbooks-store.git
@@ -55,133 +44,91 @@ git sparse-checkout set --no-cone '/*' '!/site/data/*.full.*.json'
 git checkout
 ```
 
-Measured on 6355938, 9 November 2026: **37.9 MiB transferred and 229 MiB on
-disk, against 100.1 MiB and 769 MiB for a plain `git clone`.** All 113 commits
-are there, the shards stay tracked, and `npm start` works unchanged. Most of
-that is a disk saving rather than a bandwidth one — the shards are JSON and
-pack at 9.7:1, so they account for only 49 MiB of the transfer.
-(`--filter=blob:none` needs server-side filtering, which GitHub supports.)
+Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
+`npm run covers` need them.
 
-Run `git sparse-checkout disable` to fill the clone in — about ten seconds and
-the remaining 50 MiB — if you are building the catalogue, since
-`npm run build:db` reads the shards, or working on the book page: on localhost
-the site runs in JSON-shard mode, because the R2 bucket's CORS policy allows
-only the live site's origins (`https://justbooks.store`, `https://jimbocho.app`), and a detail page then shows the index row's 8
-fields instead of all 17.
+## Making a change
 
-### Working on the data
+1. Work on a branch and open a pull request against `main`.
+2. Run the tests for what you touched. They need no network or credentials.
+3. Merging deploys: a change under `site/` publishes the site, and a change to
+   the Worker or the files it shares deploys the Worker.
 
-```bash
-npm run import                            # re-fetch and normalise every dataset
-npm run import -- --list                  # what is registered
-npm run build:db -- --db-url ""            # build a LOCAL database
-npm start
-```
+| If you change | Run |
+|---|---|
+| Accounts, listings, orders, payments | `npm run test:market` |
+| Book pages and addresses | `npm run test:books` |
+| Search in the Worker | `npm run test:worker` |
+| SF pickup points | `npm run test:sf` |
+| Photo and barcode matching | `npm run test:scan` |
+| Cover lookup | `npm run test:covers` |
+| The published manifest | `npm run test:manifest` |
+| Dataset years and Taiwan's monthly files | `npm run test:years`, `npm run test:ncl` |
 
-`--db-url ""` is the important part. Without it the build keeps the previous
-manifest's URL, and your local site would query the published database while
-your local shards say something else. Pass it and `tools/serve.js` serves the
-database you just built.
+For ideas, see [docs/open-issues.md](docs/open-issues.md). Some of it was
+written before search moved to D1, so check that an item still applies.
 
-Do not run `npm run covers` casually. It probes Google Books once per ISBN —
-538,066 of them — and the results are committed in `cache/covers.json` so
-nobody has to repeat it. A normal run only probes ISBNs that are new.
+### Things to know first
 
----
+**Some code is shared, on purpose.** The browser, the build and the Worker use
+the same files under `site/`, including `tokenize.js`, `derive.js`,
+`book-url.js`, `user-url.js` and `sf-points.js`. A search must be split into
+words exactly as the index was, or 香港 matches nothing. Change the shared file
+rather than making a copy, and check everything that uses it.
 
-## The four constraints that shape everything
+**Changing tokenisation means rebuilding the index.** The live index was built
+with the current rules.
 
-These are not style preferences. Each one was found by breaking it.
+**Count requests and rows, not just bytes.** Search runs on D1, which bills by
+rows read. Every search response reports its cost in the `x-rows-read` header.
 
-### 1. The database must stay under 512 MB
+**The published site must stay small.** GitHub Pages allows 1 GB and stops a
+deploy after 10 minutes; one of 462 MB failed that way. The site is now about
+161 MiB before its generated pages, because `tools/publish-dir.sh` leaves out
+the `*.full.*.json` files.
 
-This stops binding once a rebuild has loaded book details into D1 (see
-`docs/d1-migration.md`): the file is then only the offline copy and the fallback.
+**The database file in R2 is only a fallback.** Cloudflare does not cache files
+over 512 MB, and it is past that. This matters only when the API cannot be
+reached, since search and book pages read D1.
 
-Cloudflare's maximum cacheable file size is 512 MB on Free, Pro and Business,
-and it is checked against the **complete** size in `Content-Range` — asking for
-a 32 KiB range does not get around it. Past it, every range request is answered
-from origin with `cf-cache-status: BYPASS` however the Cache Rule is written.
+**Readers see one catalogue.** Datasets exist in the data and the tools, but the
+site does not name them or filter by them.
 
-Measured: at 729 MB a search took ~46 s for every reader every time. At 441 MB
-the same search is **0.9 s** once the edge holds those ranges. It is the
-difference between having a cache and not having one, not a few hundred
-milliseconds.
-
-The database is 496.2 MB. That leaves about 14,000 more books. The next lever
-is deflating the `docs` blob (~496 → ~400 MB), which browsers inflate natively
-with `DecompressionStream`.
-
-### 2. The published site must stay small
-
-"Published GitHub Pages sites may be no larger than 1 GB" and "GitHub Pages
-deployments will timeout if they take longer than 10 minutes." A 462 MB deploy
-failed at 10m14s and the site silently kept serving the previous build.
-
-So `tools/deploy.sh` and `tools/publish-dir.sh` withhold the `*.full.*.json`
-shards — 500 MB that a working site never fetches. They exist for the JSON
-fallback's detail view and for the build and cover scripts, which read them
-from the repository rather than over HTTP. The published site is 153 MB.
-
-If you add data, check what the deploy prints: `publishing N files, M MB`.
-
-### 3. The cost model is serial round trips, not bytes
-
-The site queries SQLite over HTTP range requests. SQLite cannot ask for page
-N+1 before it has read the page that points at it, so the wait is latency times
-depth. **Count requests, not megabytes** — the request count is the same
-everywhere, and you multiply it by your reader's latency.
-
-To see them:
+## Working on the catalogue data
 
 ```bash
-LOG_RANGES=1 npm start
+npm run import -- --list            # what is registered
+npm run import -- hkpl-2026         # import one source again
+npm run build:db -- --db-url ""     # build a local database
 ```
 
-Every range is printed with its size, its page offset and a running total. A
-page number maps back to a table or index through `dbstat`:
+`--db-url ""` makes the manifest point at your local database instead of the
+published one. Search still goes to the live API until you also change `api` in
+`site/data/manifest.json`:
 
-```sql
-SELECT name, count(*) FROM dbstat WHERE pageno BETWEEN 10900 AND 17700 GROUP BY name;
+```json
+"api": "http://localhost:8080"
 ```
 
-That is how every performance problem here has been diagnosed. Reducing bytes
-while increasing requests is a regression: dropping the read-ahead cap from
-256 KiB to 64 KiB cut 13.9 MB to 11.3 MB and took requests from 177 to 248.
+`npm start` then answers searches from the database you built. The marketplace
+does not work in this mode, because the local server only does search and book
+details. **Do not commit either manifest change.**
 
-### 4. Shared code is shared on purpose
-
-Two files live under `site/` and are required by the build through a one-line
-re-export in `tools/lib/`:
-
-- **`site/tokenize.js`** — CJK bigram tokenisation. A query must be tokenised
-  exactly as the index was, or `香港` matches nothing.
-- **`site/derive.js`** — the generated description and rights statement. The
-  database no longer stores them; the browser computes them. Two copies of a
-  formatting rule drift, and the page would start describing books differently
-  from the way the build described them.
-
-Change either and you change both consumers. That is the point.
-
----
-
-## What needs doing
-
-[`docs/open-issues.md`](docs/open-issues.md) holds the current open work,
-drafted as issues, with the measurements behind each one. Two are marked as
-good first issues: they are self-contained and need no decision from anyone.
-
-If none of it appeals, adding a catalogue is the most useful thing here and is
-entirely self-contained.
-
----
+Do not run `npm run covers` casually. It asks Google Books about each ISBN not
+already in `cache/covers.json`, which holds the answers from several hundred
+thousand earlier requests.
 
 ## Adding a dataset
 
-This is the most useful thing a contributor can do, and it is self-contained.
+A new source of Hong Kong or Taiwan books is one of the most useful things to
+add. If it is a CSV or JSON file with ordinary column names, no code is needed:
 
-An adapter is a module in `tools/adapters/` exporting `parse(ctx)`, which turns
-a fetched file into records via the shared `buildRecord`:
+```bash
+npm run import -- --file books.csv --id my-source --title "My source"
+```
+
+For any other format, write an adapter: a module in `tools/adapters/` that turns
+a fetched file into records.
 
 ```js
 'use strict';
@@ -195,31 +142,24 @@ function parse(ctx) {
 module.exports = { parse, id: 'my-source', label: 'Human-readable name' };
 ```
 
-Read `tools/adapters/ncl-isbn.js` first — it is the clearest, and its comments
-explain the decisions a real source forces (a month-only publication date
-written `2026-01-00`, parallel-text languages, a shelving category that has to
-line up with another catalogue's).
-
-Then register it:
+`tools/adapters/ncl-isbn.js` is the clearest one to read first. Add yours to
+`ADAPTERS` in `tools/import.js`, then import with it:
 
 ```bash
 npm run import -- --url https://host/file.csv --id my-source --title "My source" --adapter my-source
 ```
 
-**Three things to get right**, each of which has gone wrong here:
+Four things to get right:
 
-- **Verify the filter actually filtered.** An Open Library import produced
-  33,500 non-Hong-Kong records and reported success, because requesting a field
-  means naming it with an empty value, which cleared the filter on the same
-  field. The tell — every page returning exactly 500 rows, including for a
-  6-edition spelling — was on screen and went unread. Check a sample by hand.
-- **Check the titles are in the script you expect.** `ol-hk` is 4%
-  Chinese-character titles, and a CJK query cannot match a romanised title, so
-  21,188 records are nearly unsearchable. Measure before importing at scale.
-- **Keep it as its own dataset.** Datasets are never merged. Provenance is
-  shown per record and a bad import can be removed cleanly.
-
----
+- **Check that the filter filtered.** An Open Library import once brought in
+  33,500 books from outside Hong Kong and reported success. Read a sample by hand.
+- **Check the script of the titles.** Only 4% of the Open Library titles are in
+  Chinese characters, so a Chinese search misses nearly all of them.
+- **Keep it as its own dataset.** Then a bad import can be removed cleanly with
+  `npm run import -- --remove my-source`.
+- **Check the licence, and add the credit.** If the source needs one, add it to
+  `creditsHtml()` in `site/app.js` and to the README. The Hong Kong and Taiwan
+  credits there are required by their terms and must stay.
 
 ## What not to do
 
@@ -240,34 +180,21 @@ module level, and `const` is not hoisted, so a constant declared below that
 call is in the temporal dead zone and throws at run time. This has broken the
 build four times. Every module-level `const` goes above `main()`.
 
----
-
 ## Deploying
 
-Maintainer only — it needs R2 credentials and GitHub Pages write access.
+This part is for the maintainer. GitHub Actions does all of it, so it needs no
+computer: the site and the Worker deploy when a change reaches `main`, and
+**Rebuild catalogue** runs weekly for 3ook.com and monthly for every source.
 
-```bash
-npm run build:db -- --db-url https://db.jimbocho.app/   # content-hashed object name
-npm run upload:db                                       # R2, over the S3 API
-git push origin main && npm run deploy                  # the site, after the database
-```
+To rebuild by hand, run **Rebuild catalogue** from the Actions tab. Name the
+datasets to import only those, and tick the D1 option, or search will not see
+the new books.
 
-The order matters. The manifest advertises the database's exact byte length,
-and the startup probe only reads one row near the head of the file — so a site
-published ahead of its database fails silently at the facet tables in the tail.
-The content-hashed object name is what makes this safe: the live site keeps
-reading the old object until the new one is up, and no stale edge-cache entry
-can shadow it.
-
-`.github/workflows/rebuild.yml` does all of it from the Actions tab, which is
-how the project is driven without a computer. It runs as three jobs —
-`rebuild`, then `publish`, then `prune` — so that only the deployment is gated
-on the `github-pages` environment, and so superseded database objects are
-removed only once the new one is actually live.
-
-Every rebuild writes a new R2 object, because the name carries the database's
-content hash, and a CI build hashes differently from a laptop build of the same
-data: sqlite packs pages differently between versions. `tools/prune-r2.sh`
-keeps the live object and one rollback. On its own it lists and deletes
-nothing; `--confirm` is what deletes, and it refuses outright if it cannot tell
-which object the manifest names.
+- The rebuild uploads the database before it publishes the site, because the
+  manifest gives the file's exact size. Each database gets a new name, and
+  `tools/prune-r2.sh` keeps the live one and the one before it.
+- `npm run deploy` pushes the `gh-pages` branch, which GitHub Pages no longer
+  publishes from. Use the **Deploy site** workflow instead.
+- After a rebuild, `npm run status` checks the live site from outside.
+- [docs/marketplace.md](docs/marketplace.md) covers the settings for sign-in,
+  payments and invites.

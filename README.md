@@ -128,6 +128,9 @@ npm run import -- --file examples/sample-books.csv --id sample-shelf --title "Sa
 npm run build:db -- --db-url "" # build a local database from the result
 ```
 
+To search your own build on the local site, see
+[CONTRIBUTING.md](CONTRIBUTING.md#working-on-the-catalogue-data).
+
 Common column names, in English or Chinese, are recognised automatically. For
 another format, write an adapter:
 [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-dataset) explains how.
