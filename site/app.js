@@ -383,7 +383,6 @@
       else if (wide.addListener) wide.addListener(onWidth);
     }
 
-    initMenu();
     initSearchPlaceholder();
     initCountPlacement();
 
@@ -4973,7 +4972,7 @@
   }
 
   /**
-   * The ☰ takes a bite out of the search box on a narrow screen, which left
+   * The controls take a bite out of the search box on a narrow screen, which left
    * the full placeholder cut off mid-word. Shorter wording there instead.
    */
   function initSearchPlaceholder() {
@@ -4988,50 +4987,6 @@
     apply();
     if (narrow.addEventListener) narrow.addEventListener('change', apply);
     else if (narrow.addListener) narrow.addListener(apply);
-  }
-
-  /**
-   * The narrow-screen ☰. The panel is the same markup the wide layout shows
-   * inline, so there is nothing to open or close above 900px — the toggle is
-   * simply not displayed there, and a stray `open` class would do nothing.
-   */
-  function initMenu() {
-    var toggle = document.getElementById('menu-toggle');
-    var panel = document.getElementById('menu-panel');
-    if (!toggle || !panel) return;
-
-    function setOpen(open) {
-      panel.classList.toggle('open', open);
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-
-    toggle.addEventListener('click', function (e) {
-      e.stopPropagation();
-      setOpen(!panel.classList.contains('open'));
-    });
-
-    // Anything chosen inside closes it: leaving the menu hanging over the
-    // page after a tap feels broken.
-    panel.addEventListener('click', function (e) {
-      if (e.target.closest('a, button')) setOpen(false);
-    });
-
-    document.addEventListener('click', function (e) {
-      if (!panel.contains(e.target) && e.target !== toggle) setOpen(false);
-    });
-
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && panel.classList.contains('open')) {
-        setOpen(false);
-        toggle.focus();
-      }
-    });
-
-    // Any route change at all, including the back button — the panel should
-    // never be left hanging over a view the reader has already moved on from.
-    window.addEventListener('hashchange', function () {
-      setOpen(false);
-    });
   }
 
   /**
