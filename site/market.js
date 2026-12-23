@@ -175,9 +175,11 @@
   /* The email's link goes through Firebase's own address, so on a phone it
      opens a browser even when the app asked for it. That browser has neither
      the address nor the app's storage. Where the app should take over, this is
-     the address that opens it: Chrome's intent: form, which needs a tap. */
+     the address that opens it, which needs a tap: Chrome's intent: form, or on
+     an iPhone the app's own scheme. */
   function appLink(code) {
-    if (window.Capacitor || !/Android/.test(navigator.userAgent)) return '';
+    var iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    if (window.Capacitor || !(iPhone || /Android/.test(navigator.userAgent))) return '';
     var params = new URLSearchParams(location.search);
     var nested = params.get('link') || params.get('continueUrl');
     var asked = params.get('app');
@@ -188,6 +190,7 @@
     var query = '/?mode=signIn&oobCode=' + encodeURIComponent(code);
     var invite = localStorage.getItem(INVITE);
     if (invite) query += '&invite=' + encodeURIComponent(invite);
+    if (iPhone) return 'store.justbooks.app://open' + query;
     // The last part is for a phone the app has been removed from.
     return 'intent://' + location.host + query + '#Intent;scheme=https;package=store.justbooks.app;' +
       'S.browser_fallback_url=' + encodeURIComponent(location.origin + query) + ';end';

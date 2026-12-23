@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 義守書店 and 因為義，所以守。, shown by iOS while the app starts and by
+     MainViewController until the page has drawn the same screen (#splash in
+     site/index.html). The sizes are that stylesheet's: change one and the words
+     jump at the handover. "unit" is four of its --u wide. -->
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="22505" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="vc0-00-001">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="22504"/>
+        <capability name="Named colors" minToolsVersion="9.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="sc0-00-001">
+            <objects>
+                <viewController id="vc0-00-001" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="ro0-00-001">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <view hidden="YES" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="un0-00-001" userLabel="unit"/>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleToFill" image="LaunchName" translatesAutoresizingMaskIntoConstraints="NO" id="na0-00-001"/>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleToFill" image="LaunchLine" translatesAutoresizingMaskIntoConstraints="NO" id="li0-00-001"/>
+                        </subviews>
+                        <color key="backgroundColor" name="Ink"/>
+                        <constraints>
+                            <constraint firstItem="na0-00-001" firstAttribute="width" secondItem="ro0-00-001" secondAttribute="width" multiplier="0.31" priority="750" id="co0-00-001"/>
+                            <constraint firstItem="na0-00-001" firstAttribute="width" relation="lessThanOrEqual" secondItem="ro0-00-001" secondAttribute="width" multiplier="0.31" id="co0-00-002"/>
+                            <constraint firstItem="na0-00-001" firstAttribute="width" relation="lessThanOrEqual" secondItem="ro0-00-001" secondAttribute="height" multiplier="0.155" id="co0-00-003"/>
+                            <constraint firstItem="na0-00-001" firstAttribute="height" secondItem="na0-00-001" secondAttribute="width" multiplier="1547:366" id="co0-00-004"/>
+                            <constraint firstItem="na0-00-001" firstAttribute="trailing" secondItem="ro0-00-001" secondAttribute="trailing" multiplier="0.91" id="co0-00-005"/>
+                            <constraint firstItem="na0-00-001" firstAttribute="top" secondItem="ro0-00-001" secondAttribute="bottom" multiplier="0.1" id="co0-00-006"/>
+                            <constraint firstItem="un0-00-001" firstAttribute="width" secondItem="na0-00-001" secondAttribute="width" multiplier="4" id="co0-00-007"/>
+                            <constraint firstItem="un0-00-001" firstAttribute="trailing" secondItem="na0-00-001" secondAttribute="trailing" id="co0-00-008"/>
+                            <constraint firstItem="un0-00-001" firstAttribute="top" secondItem="na0-00-001" secondAttribute="top" id="co0-00-009"/>
+                            <constraint firstItem="un0-00-001" firstAttribute="bottom" secondItem="na0-00-001" secondAttribute="bottom" id="co0-00-010"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="width" secondItem="na0-00-001" secondAttribute="width" multiplier="0.27" id="co0-00-011"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="height" secondItem="li0-00-001" secondAttribute="width" multiplier="8.84" id="co0-00-012"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="bottom" secondItem="na0-00-001" secondAttribute="bottom" id="co0-00-013"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="ro0-00-001" secondAttribute="trailing" multiplier="0.12" id="co0-00-014"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="un0-00-001" secondAttribute="leading" id="co0-00-015"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="leading" secondItem="un0-00-001" secondAttribute="leading" priority="500" id="co0-00-016"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr0-00-001" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchLine" width="366" height="3235.4399"/>
+        <image name="LaunchName" width="366" height="1547"/>
+        <namedColor name="Ink">
+            <color red="0.074509803921568626" green="0.074509803921568626" blue="0.074509803921568626" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
+    </resources>
+</document>

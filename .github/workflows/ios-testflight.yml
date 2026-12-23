@@ -1,0 +1,58 @@
+# Builds the iPhone app, signs it and sends it to App Store Connect, from where
+# TestFlight gives it to testers. Started by hand, on the main branch.
+#
+# It needs four repository secrets, described in app/README.md. Apple makes and
+# keeps the signing certificate, so there is none to look after here.
+name: iPhone app to TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: testflight
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: app
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Prepare
+        working-directory: app
+        run: |
+          npm ci
+          npm run sync
+
+      - name: Build and upload
+        working-directory: app
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$KEY" > "$key")
+          signing=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+
+          xcodebuild archive -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive -quiet \
+            DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${signing[@]}"
+
+          plutil -create xml1 build/export.plist
+          plutil -insert method -string app-store-connect build/export.plist
+          plutil -insert destination -string upload build/export.plist
+          plutil -insert teamID -string "$TEAM" build/export.plist
+          xcodebuild -exportArchive -archivePath build/App.xcarchive -exportOptionsPlist build/export.plist \
+            -exportPath build/export "${signing[@]}"
