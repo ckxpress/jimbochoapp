@@ -2539,14 +2539,12 @@
     if (extra < 1) return;
 
     if (!group.note) {
-      var body = group.node.querySelector('.card-body');
+      // In the list the note goes under the tags, beside the 我有 button.
+      var body = group.node.querySelector('.card-notes') || group.node.querySelector('.card-body');
       if (!body) return;
       group.note = document.createElement('p');
       group.note.className = 'card-dupes';
-      // Before the 我有 button, which the list view puts last in the body:
-      // appending would otherwise leave a note about the catalogue sitting
-      // underneath the one control on the card.
-      body.insertBefore(group.note, body.querySelector('.own-inline'));
+      body.appendChild(group.note);
     }
 
     group.note.textContent = '另有 ' + extra + ' 筆相同書目';
@@ -2590,7 +2588,7 @@
 
     // One control per card: the grid gets the small one at the end of the
     // title's first line, right under the cover, so nothing covers the cover;
-    // the list gets the labelled one under the text.
+    // the list gets the labelled one at the bottom right of the row.
     if (state.view === 'list') {
       body.appendChild(title);
     } else {
@@ -2633,10 +2631,17 @@
       if (row.isbn) tags.appendChild(tag('ISBN ' + row.isbn));
       if (typeof row.price === 'number') tags.appendChild(tag(money(row.price, row.currency)));
       else if (row.forSale === false) tags.appendChild(tag('非賣品'));
-      body.appendChild(tags);
-    }
 
-    if (state.view === 'list') body.appendChild(ownButton(row.id, 'inline', row));
+      var notes = document.createElement('div');
+      notes.className = 'card-notes';
+      notes.appendChild(tags);
+
+      var foot = document.createElement('div');
+      foot.className = 'card-foot';
+      foot.appendChild(notes);
+      foot.appendChild(ownButton(row.id, 'inline', row));
+      body.appendChild(foot);
+    }
 
     a.appendChild(body);
     return a;
