@@ -2690,7 +2690,8 @@
     var owned = b.classList.contains('owned');
     if (mode === 'icon') b.textContent = owned ? '✓' : '＋';
     else if (mode === 'long') b.textContent = owned ? '✓ 已在我的書架' : '＋ 加入我的書架';
-    else b.textContent = owned ? '✓ 我有' : '＋ 我有';
+    else if (owned) b.innerHTML = '<span class="own-tick">✓</span> 我有';
+    else b.textContent = '＋ 我有';
     var label = owned ? '從我的書架移除' : '加入我的書架';
     b.setAttribute('aria-pressed', String(owned));
     b.setAttribute('aria-label', label);
