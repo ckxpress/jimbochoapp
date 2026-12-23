@@ -2,7 +2,8 @@
  * page of justbooks.store. The site itself does not know about the app: what
  * a browser would give it and a WebView does not is filled in here.
  *
- * Phone is app/android/app/src/main/java/store/justbooks/app/Phone.java.
+ * Phone is app/android/app/src/main/java/store/justbooks/app/Phone.java, and
+ * app/ios/App/App/Phone.swift on an iPhone.
  */
 (function () {
   'use strict';
@@ -21,6 +22,10 @@
     var asked = /^\s*\(\s*display-mode\s*:\s*standalone\s*\)\s*$/.test(query);
     return realMatchMedia.call(window, asked ? 'all' : query);
   };
+  // How Safari says it. The site then allows for the clock above the page.
+  if (/iPhone/.test(navigator.userAgent)) {
+    Object.defineProperty(navigator, 'standalone', { value: true });
+  }
 
   /* ---------------- barcodes ---------------- */
 

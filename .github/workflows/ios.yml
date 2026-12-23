@@ -1,0 +1,75 @@
+# Builds the iPhone app and runs it on a simulator. Nothing is signed here:
+# ios-testflight.yml makes the version that goes to Apple.
+name: iPhone app
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - '!app/android/**'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      # Only the app: the catalogue beside it is most of a gigabyte.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: app
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Start a simulator
+        run: |
+          xcodebuild -version
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+$"))] | last | .udid')
+          xcrun simctl list devices available | grep "$id"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id"
+          echo "PHONE=$id" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: app
+        run: |
+          npm ci
+          npm run sync
+          xcodebuild build-for-testing -project ios/App/App.xcodeproj -scheme App \
+            -destination "id=$PHONE" -derivedDataPath build/ios -quiet
+
+      - name: Run it
+        working-directory: app
+        run: |
+          mkdir -p shots
+          xcrun simctl install "$PHONE" build/ios/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl privacy "$PHONE" grant photos-add store.justbooks.app
+          TEST_RUNNER_SHOTS="$PWD/shots" xcodebuild test-without-building -project ios/App/App.xcodeproj -scheme App \
+            -destination "id=$PHONE" -derivedDataPath build/ios
+
+      # The whole screen, clock included, which the app cannot draw of itself.
+      - name: Take pictures
+        if: always()
+        working-directory: app
+        run: |
+          mkdir -p shots
+          for theme in light dark; do
+            xcrun simctl terminate "$PHONE" store.justbooks.app || true
+            xcrun simctl ui "$PHONE" appearance $theme
+            xcrun simctl launch "$PHONE" store.justbooks.app
+            for i in 1 2 3 4; do xcrun simctl io "$PHONE" screenshot "shots/$theme-launch-$i.png"; done
+            sleep 15
+            xcrun simctl io "$PHONE" screenshot "shots/$theme-home.png"
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: iphone-screenshots
+          path: app/shots

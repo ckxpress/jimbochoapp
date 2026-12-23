@@ -20,10 +20,13 @@
     <p>未能開啟這一頁。<br />請檢查網絡連線，然後再試。</p>
     <button type="button">再試一次</button>
     <script>
-      // The page that failed is the one before this in the history, so a
-      // sign-in link opened without a connection is not lost.
+      // The page that failed is tried again, so a sign-in link opened without
+      // a connection is not lost. Android keeps it in the history, before this
+      // one; an iPhone does not, so there Phone.swift remembers it.
       function again() {
-        if (history.length > 1) history.back();
+        var app = window.Capacitor;
+        if (app && app.getPlatform && app.getPlatform() === 'ios') app.nativePromise('Phone', 'retry', {});
+        else if (history.length > 1) history.back();
         else location.replace('https://justbooks.store/');
       }
       document.querySelector('button').addEventListener('click', again);

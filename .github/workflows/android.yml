@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'app/**'
+      - '!app/ios/**'
       - '.github/workflows/android.yml'
 
 permissions:
