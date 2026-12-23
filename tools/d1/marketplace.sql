@@ -205,6 +205,15 @@ CREATE TABLE IF NOT EXISTS signin_checks (
   PRIMARY KEY (ip, hour)
 );
 
+-- Photos each member had read by /api/recognize today (UTC), since each one
+-- costs money. Past days are deleted on use. The photos are not kept.
+CREATE TABLE IF NOT EXISTS photo_reads (
+  uid TEXT NOT NULL,
+  day TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (uid, day)
+);
+
 -- The number in /isbn/na<n>, for a book its ISBN cannot name. Handed out by
 -- book-numbers.sql and by addBook(), once, and never reused: people share and
 -- bookmark these addresses, and the rowids in `books` change on a re-import.

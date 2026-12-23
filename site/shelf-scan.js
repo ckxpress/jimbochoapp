@@ -1,32 +1,28 @@
 
 /**
- * A photograph of a shelf, turned into something the catalogue can answer.
+ * A photograph of books, turned into something the catalogue can answer.
  *
  * Three ways in, in descending order of how much they can be trusted:
  *
  *   1. A barcode in the frame. An EAN-13 starting 978/979 *is* an ISBN, and
- *      the catalogue is keyed by it, so this is not recognition at all — it
- *      is a lookup, and it is right or it is absent. Costs nothing to try:
- *      the browser's own BarcodeDetector reads the photo already in memory,
- *      with no download and no camera permission. A shelf shot finds none,
- *      and a stack of books laid barcode-up finds all of them.
+ *      the catalogue is keyed by it, so this is not recognition at all: it
+ *      is a lookup, and it is right or it is absent. Read on the device, by
+ *      the browser's own BarcodeDetector where there is one and by ean13.js
+ *      where there is not (every browser on an iPhone).
  *
- *   2. Spine segmentation plus the reader. The photo is cut into spines
- *      (spine-split.js), and each one becomes a card the reader can answer
- *      by typing the two or three characters they can read off it, with the
- *      strip shown beside the box. This is the path that always works: no
- *      download, no third-party request, no model, every browser.
+ *   2. The photo sent to /api/recognize, where a vision model reads titles,
+ *      authors and publishers off spines or a cover. This is what the page
+ *      offers first. It needs a signed-in member, because each photo costs
+ *      money.
  *
- *   3. Spine segmentation plus OCR. The same strips, with an engine fetched
- *      on demand to pre-fill the guesses. Off unless the reader asks for it,
- *      because it is several megabytes from a third party and because
- *      vertical Chinese on a photographed spine is genuinely hard — it is an
- *      accelerator for 2, not a replacement.
+ *   3. Spine segmentation. The photo is cut into spines on the device
+ *      (spine-split.js), and the reader types the two or three characters
+ *      they can read off each, or has the optional OCR engine below guess
+ *      them. This is what is left when 2 fails or misses a book, and for a
+ *      reader who would rather not send a photo of their home anywhere.
  *
- * Nothing here leaves the device except the catalogue queries, which carry
- * characters rather than pixels. The photograph is never uploaded, and the
- * only reason to say so is that a feature which photographs someone's home
- * should be explicit about it.
+ * 2 is the only one in which the photo leaves the device, and the page says
+ * so before a photo is taken. It is not kept.
  */
 
 (function () {
@@ -37,6 +33,11 @@
      downstream is better off for the extra: a spine is ~20px wide at this
      size, which is enough to cut between and enough to read. */
   var WORK_WIDTH = 1400;
+
+  /* The same for the copy that is read for barcodes and by the vision model:
+     a shelf's titles need the detail, and more than this is only a slower
+     upload. */
+  var PHOTO_WIDTH = 2048;
 
   /* What a strip is scaled to for OCR. Engines trained on scanned pages want
      an x-height of roughly 30px; a spine 25px wide in the photo has to come
@@ -82,6 +83,26 @@
 
         return { canvas: canvas, width: w, height: h, gray: gray };
       });
+    },
+
+    /** The photo at the size it is read at. `prepare` takes its canvas again. */
+    photo: function (file) {
+      return ShelfScan.prepare(file, { maxWidth: PHOTO_WIDTH });
+    },
+
+    /** As a JPEG in base64, for /api/recognize. */
+    jpeg: function (prepared) {
+      return prepared.canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+    },
+
+    /** A small copy to show beside what was read. */
+    thumb: function (prepared) {
+      var scale = Math.min(1, 800 / Math.max(prepared.width, prepared.height));
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(prepared.width * scale);
+      canvas.height = Math.round(prepared.height * scale);
+      canvas.getContext('2d').drawImage(prepared.canvas, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.8);
     },
 
     /**
@@ -145,50 +166,31 @@
     },
 
     /**
-     * ISBNs visible in the photograph.
+     * ISBNs visible in the photograph, as strings; none is an empty list.
      *
-     * Chrome and Android have had BarcodeDetector for years; Safari and
-     * Firefox have not, and there is no point shimming it with a megabyte of
-     * WebAssembly when the reader can fall back to the strips. So this
-     * resolves to an empty list rather than failing, and the UI simply does
-     * not mention barcodes when none were found.
+     * The browser's detector goes first because it is faster and copes with
+     * worse photos. It can also be there and not work (Chrome on a desktop
+     * without the system's support), so finding nothing is not taken as an
+     * answer: ean13.js looks too.
      */
     barcodes: function (prepared) {
-      if (typeof window.BarcodeDetector !== 'function') return Promise.resolve([]);
-
-      var detector;
-      try {
-        detector = new window.BarcodeDetector({ formats: ['ean_13'] });
-      } catch (err) {
-        return Promise.resolve([]);
-      }
-
-      return detector
-        .detect(prepared.canvas)
-        .then(function (found) {
-          var seen = {};
-          var out = [];
-          (found || []).forEach(function (code) {
-            var value = String(code.rawValue || '').replace(/[^0-9]/g, '');
-            // 978/979 is Bookland. Any other EAN-13 in the frame is a tin of
-            // something, and looking it up in a book catalogue would only
-            // produce a confident wrong answer.
-            if (value.length !== 13) return;
-            if (value.slice(0, 3) !== '978' && value.slice(0, 3) !== '979') return;
-            if (seen[value]) return;
-            seen[value] = true;
-            out.push({
-              isbn: value,
-              box: code.boundingBox
-                ? { x: code.boundingBox.x, y: code.boundingBox.y, w: code.boundingBox.width, h: code.boundingBox.height }
-                : null,
-            });
-          });
-          return out;
+      var own = function () { return window.Ean13.readIsbnBarcodes(prepared); };
+      if (typeof window.BarcodeDetector !== 'function') return Promise.resolve().then(own);
+      return Promise.resolve()
+        .then(function () {
+          return new window.BarcodeDetector({ formats: ['ean_13'] }).detect(prepared.canvas);
         })
-        .catch(function () {
-          return [];
-        });
+        .then(function (codes) {
+          var seen = {};
+          codes.forEach(function (code) {
+            // 978/979 is Bookland. Any other EAN-13 is a tin of something.
+            var isbn = window.Ean13.isbnFrom(code.rawValue);
+            if (isbn) seen[isbn] = true;
+          });
+          var isbns = Object.keys(seen);
+          return isbns.length ? isbns : own();
+        })
+        .catch(own);
     },
 
     /**

@@ -12,7 +12,7 @@
  */
 'use strict';
 
-const { scanTokens, scanQueries, rankCandidates, longestSharedRun } = require('../site/scan-match.js');
+const { scanTokens, scanQueries, rankCandidates, longestSharedRun, bookExpression, matchBook } = require('../site/scan-match.js');
 const { indexTokens } = require('../site/tokenize.js');
 
 let failures = 0;
@@ -147,6 +147,44 @@ console.log('\nscan-match\n');
   ];
   const ranked = rankCandidates(rows, '完全不同');
   check('equal scores keep the index’s order', ranked[0].id === 'first', ranked.map((r) => r.id).join(','));
+}
+
+/* ---- a book read whole, by the vision model ---- */
+{
+  const row = (id, title, authors, publisher, more) => ({ id, title, authors, publisher, isbn: id, ...more });
+  const first = (rows, read) => { const m = matchBook(rows, read); return (m.sure ? 'sure ' : 'ask ') + (m.rows[0] ? m.rows[0].id : '-'); };
+  const is = (name, got, want) => check(name, got === want, got);
+
+  const alive = [row('a', '活著的意義', '林某', '甲出版社'), row('b', '活著', '余華', '麥田出版'), row('c', '活著', '王某', '乙出版社')];
+  is('a short title is settled by its author', first(alive, { title: '活着', author: '余華' }), 'sure b');
+  is('and not without one', first(alive, { title: '活著' }), 'ask b');
+  is('a longer title is at most a question', first([alive[0]], { title: '活著' }), 'ask a');
+  is('and by another author, another book', first([alive[0]], { title: '活著', author: '余華' }), 'ask -');
+  is('beside the title itself, one merely like it is not offered', matchBook(alive, { title: '活著' }).rows.length + '', '2');
+  is('a title with little in common is not even that', first([alive[0]], { title: '意義治療大師' }), 'ask -');
+  is('one book from two sources is shown once',
+    matchBook([row('x:1', '香港文學史', '陳國球', '商務', { isbn: '1' }), row('y:2', '香港文學史', '陳國球', '', { isbn: '1' })],
+      { title: '香港文學史' }).rows.length + '', '1');
+
+  const editions = [row('old', '香港文學史料', '陳國球', '商務印書館'), row('new', '香港文學史料', '陳國球', '三聯書店（香港）有限公司')];
+  is('two editions are a question', first(editions, { title: '香港文學史料', author: '陳國球' }), 'ask old');
+  is('the publisher answers it', first(editions, { title: '香港文學史料', author: '陳國球', publisher: '三聯' }), 'sure new');
+  is('publishers do not match on 出版社',
+    first([row('p', '活著', '', '甲出版社有限公司')], { title: '活著', publisher: '乙出版社有限公司' }), 'ask p');
+
+  const set = [row('v1', '射鵰英雄傳（一）', '金庸', '明河社'), row('v2', '射鵰英雄傳（二）', '金庸', '明河社')];
+  is('the volume read is the volume found', first(set, { title: '射鵰英雄傳', author: '金庸', volume: '2' }), 'sure v2');
+  is('no volume read is a question', first(set, { title: '射鵰英雄傳', author: '金庸' }), 'ask v1');
+  is('a volume the catalogue lacks is a question', first(set, { title: '射鵰英雄傳', author: '金庸', volume: '四' }), 'ask v1');
+
+  is('another author is a question', first([row('w', '香港文學散步', '小思', '')], { title: '香港文學散步', author: '陳大文' }), 'ask w');
+  is('a subtitle may be missing on the spine',
+    first([row('s', '香港文學散步', '小思', '', { subtitle: '新訂版' })], { title: '香港文學散步', author: '小思' }), 'sure s');
+  is('authors as the browser holds them', first([row('l', 'Dune', ['Frank Herbert'], 'Ace')], { title: 'DUNE', author: 'Frank Herbert' }), 'sure l');
+  is('nothing read finds nothing', first(alive, { title: '' }), 'ask -');
+
+  const expr = bookExpression({ title: '活著', author: '余華' });
+  check('the query asks for title and author', expr === '"活著" OR "余華"', expr);
 }
 
 console.log('\n' + (failures ? '✗ ' + failures + ' failed\n' : '✓ all passed\n'));

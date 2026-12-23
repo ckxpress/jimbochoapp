@@ -28,7 +28,7 @@ export { COLUMNS, findBook, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-23e';
+const VERSION = '2026-12-23f';
 
 const PAGE_MAX = 60;
 

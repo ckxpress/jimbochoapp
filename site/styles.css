@@ -260,7 +260,7 @@ a {
   flex: 0 0 auto;
 }
 
-/* 拍照加書. Drawn as wide as the member's picture beside it: a main feature,
+/* 拍照找書. Drawn as wide as the member's picture beside it: a main feature,
    not a small tool. */
 .scan-link {
   display: inline-flex;
@@ -1781,7 +1781,7 @@ a.tag-link:focus-visible {
 }
 .chip-link:hover { opacity: 1; text-decoration: underline; }
 
-/* ---------- building a shelf from a photograph ---------- */
+/* ---------- finding books in a photograph ---------- */
 
 /* Promoted from the two dialogs that already defined it identically: the
    scan view needs a primary button outside a dialog, and a third copy of
@@ -1802,18 +1802,168 @@ a.tag-link:focus-visible {
   margin: 0 auto;
   padding: 22px 20px 80px;
 }
-.scan h2 {
+.scan-h {
   font-family: var(--serif);
   font-size: 28px;
-  margin: 10px 0 8px;
+  margin: 10px 0 16px;
 }
 .scan-lead {
   color: var(--text-soft);
   max-width: 52ch;
   margin: 0 0 20px;
 }
-.scan-pick {
-  display: inline-block;
+/* 書脊, 封面, 封底: the three photos worth taking. */
+.scan-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 960px;
+}
+.scan-kind {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  padding: 20px;
+}
+.scan-kind svg {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.scan-kind h2 {
+  font-family: var(--serif);
+  font-size: 21px;
+  margin: 10px 0 4px;
+}
+.scan-kind p {
+  color: var(--text-soft);
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+.scan-kind-go {
+  display: flex;
+  gap: 8px;
+}
+.scan-kind-go .btn {
+  position: relative; /* holds the hidden input, so focusing it scrolls nowhere */
+  cursor: pointer;
+}
+.scan-kind-go .btn:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* A computer's file dialog ignores `capture`, so one button is enough. */
+@media (hover: hover) and (pointer: fine) {
+  .scan-camera {
+    display: none;
+  }
+}
+
+.scan-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  border-radius: var(--radius);
+  margin: 0 0 16px;
+}
+button.backlink {
+  display: block;
+}
+.scan-which {
+  max-width: 44rem;
+}
+.scan-which .scan-field {
+  margin-top: 20px;
+}
+a.scan-cand {
+  text-decoration: none;
+}
+
+/* The books read off a shelf, each to be ticked. */
+.scan-books {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 48rem;
+}
+.scan-book {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.scan-book.is-missing {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 32px;
+}
+.scan-book label {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  cursor: pointer;
+}
+.scan-book input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.scan-book .scan-cand-title,
+.scan-book .scan-cand-meta {
+  display: block;
+}
+.scan-book small,
+.scan-cand small {
+  font-weight: 400;
+  color: var(--text-soft);
+}
+.scan-book .scan-conf {
+  grid-area: auto; /* not the named column of a .scan-cand */
+}
+.scan-open {
+  font-size: 13.5px;
+  grid-column: 3;
+}
+.scan-book select,
+.scan-book input[type='search'] {
+  grid-column: 1 / -1;
+  width: calc(100% - 32px);
+  margin-left: 32px;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.scan-book input[type='search'] {
+  width: 100%;
+  margin: 6px 0 0;
+}
+/* In reach however long the shelf is. */
+.scan-add {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 48rem;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+.scan-add .btn[disabled] {
+  opacity: 0.5;
+  cursor: default;
 }
 .scan-how {
   color: var(--text-soft);
@@ -2047,6 +2197,25 @@ a.tag-link:focus-visible {
 @media (max-width: 720px) {
   .scan {
     padding: 16px 16px 80px;
+  }
+  .scan-kinds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The icon stands beside the words, so all three fit on one screen. */
+  .scan-kind {
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: none;
+    column-gap: 14px;
+    padding: 16px;
+  }
+  .scan-kind svg {
+    grid-row: 1 / 4;
+  }
+  .scan-kind h2 {
+    margin-top: 0;
+  }
+  .scan-kind p {
+    margin-bottom: 12px;
   }
   /* The big strip and the question stack, and the strip lies down: a
      360px-tall image above the keyboard leaves nothing to type into. */

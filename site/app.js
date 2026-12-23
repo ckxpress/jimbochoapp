@@ -916,6 +916,22 @@
       return true;
     },
 
+    /** Several at once, in one request. Resolves once they are saved. */
+    addAll: function (ids) {
+      var items = {};
+      ids.forEach(function (id) { if (!Shelf.has(id)) items[id] = { p: null, at: new Date().toISOString() }; });
+      if (!Shelf.remote()) {
+        Object.assign(Shelf._items, items);
+        Shelf.saveLocal(Shelf._items);
+        Shelf.changed();
+        return Promise.resolve();
+      }
+      return Market.shelfMerge(items).then(function (all) {
+        Shelf._items = all;
+        Shelf.changed();
+      });
+    },
+
     setPrice: function (id, price) {
       var entry = Shelf.get(id);
       if (!entry || !Shelf.canWrite()) return;
@@ -3790,7 +3806,7 @@
     out.push('<tr><th>' + escapeHtml(label) + '</th><td>' + (isHtml ? value : escapeHtml(String(value))) + '</td></tr>');
   }
 
-  /* ---------------- render: a shelf from a photograph ---------------- */
+  /* ---------------- render: books from a photograph ---------------- */
 
   /**
    * Where the recogniser comes from.
@@ -3829,6 +3845,14 @@
   }
 
   var scan = {
+    view: 'intro', // intro | busy | books | which | lost | strips
+    kind: '',      // spine | cover | back: what the reader said they took
+    job: 0,        // counts photos, so a late answer to an old one is ignored
+    photo: null,   // the photo as read; `prepared` is the smaller copy cut into strips
+    thumb: '',
+    books: [],     // for a shelf: { read, rows, pick, sure, on, state }
+    read: null,    // for a cover: what was read off it
+    rows: [],      // and the books it may be
     prepared: null,
     strips: [],
     current: -1,
@@ -3839,49 +3863,276 @@
     lookupToken: 0,
   };
 
+  var KINDS = {
+    spine: { name: '書脊', what: '拍書架上的一排書，逐本認出來，再一次過加入我的書架。', busy: '正在逐本辨認書脊，整排書約需半分鐘…' },
+    cover: { name: '封面', what: '拍一本書的封面，直接打開它的頁面。', busy: '正在辨認封面…' },
+    back: { name: '封底', what: '拍封底的條碼（ISBN），最快最準。', busy: '正在讀取條碼…' },
+  };
+
   function renderScan() {
-    document.title = '以照片建立書架 — 義守書店';
+    document.title = '拍照找書 — 義守書店';
     if (window.ShelfScan) window.ShelfScan.Ocr.configure(ocrConfig());
 
-    el.scan.innerHTML = scan.strips.length ? scanWorkHtml() : scanIntroHtml();
-    bindScanFile();
+    el.scan.innerHTML =
+      scan.view === 'strips' ? scanWorkHtml()
+      : scan.view === 'intro' ? scanIntroHtml()
+      : '<div class="scan">' + SCAN_BACK + scanResultHtml() + '</div>';
+    bindPhotoInputs();
 
-    if (scan.strips.length) {
+    if (scan.view === 'strips') {
       bindScanBar();
       renderFilm();
       renderStrip();
       renderBarcodes();
+    } else if (scan.view === 'books') {
+      renderBarcodes();
+      renderFound();
+    } else if (scan.view === 'which' || scan.view === 'lost') {
+      bindWhich();
     }
+    var again = document.getElementById('scan-restart');
+    if (again) again.addEventListener('click', restartScan);
+    var byHand = document.getElementById('scan-by-hand');
+    if (byHand) byHand.addEventListener('click', function () { cutByHand(''); });
+  }
+
+  var SCAN_BACK = '<button class="linkish backlink" id="scan-restart" type="button">← 再拍一張</button>';
+
+  function restartScan() {
+    scan.job++;
+    scan.view = 'intro';
+    scan.photo = scan.prepared = null;
+    scan.strips = [];
+    scan.books = [];
+    scan.barcodes = null;
+    scan.note = '';
+    renderScan();
+  }
+
+  /* 書脊, 封面, 封底, drawn as the side of the book they are. */
+  var KIND_ICONS = {
+    spine: '<path d="M4 4h4v16H4zM8 6h4v14H8zM13.2 6.3l3.8-1 3.6 13.8-3.8 1z"/><path d="M6 7v5M10 9v5"/>',
+    cover: '<path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 3v18M11 8h5M11 11h3.5"/>',
+    back: '<path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v18M7.5 14v4M9 14v4M10.8 14v4M12.2 14v4M14 14v4"/>',
+  };
+
+  /* A phone offers its camera and its album apart: an input with `capture`
+     opens the camera at once and cannot reach the album. A computer has no
+     use for the first, and styles.css hides it there. */
+  function photoInputs(kind) {
+    var input = function (capture) {
+      return '<input type="file" accept="image/*"' + (capture ? ' capture="environment"' : '') +
+        ' class="sr-only" data-photo="' + kind + '">';
+    };
+    return '<label class="btn primary scan-camera">拍照' + input(true) + '</label>' +
+      '<label class="btn scan-album">選擇照片' + input(false) + '</label>';
   }
 
   function scanIntroHtml() {
-    var supported = typeof document.createElement('canvas').getContext === 'function';
     return (
       '<div class="scan">' +
-      '<a class="backlink" href="#/shelf">← 返回我的書架</a>' +
-      '<h2>以照片建立書架</h2>' +
-      '<p class="scan-lead">拍下書架上的一排書，義守書店會把照片切成一條條書脊，' +
-      '逐本對照目錄。確認過的書才收進書架。</p>' +
-      (supported
-        ? '<p><label class="btn primary scan-pick" for="scan-file">選擇或拍攝照片' +
-          '<input id="scan-file" type="file" accept="image/*" capture="environment" hidden></label></p>'
-        : '<p class="scan-warn">這部瀏覽器不支援影像處理。</p>') +
-      '<ol class="scan-how">' +
-      '<li>正面拍一排書，盡量讓書脊立直、充滿畫面。</li>' +
-      '<li>一次一排比一次拍整個書櫃準。</li>' +
-      '<li>書背朝外、看到條碼的話更好——條碼就是 ISBN，可以直接對上。</li>' +
-      '</ol>' +
-      '<p class="shelf-note">照片只在這部裝置上處理，不會上載。送到搜尋服務的' +
-      '只有文字，不是影像。</p>' +
+      '<h1 class="scan-h">拍照找書</h1>' +
+      '<div class="scan-kinds">' +
+      Object.keys(KINDS).map(function (kind) {
+        return '<section class="scan-kind">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true">' + KIND_ICONS[kind] + '</svg>' +
+          '<h2>' + KINDS[kind].name + '</h2>' +
+          '<p>' + KINDS[kind].what + '</p>' +
+          '<div class="scan-kind-go">' + photoInputs(kind) + '</div>' +
+          '</section>';
+      }).join('') +
+      '</div>' +
+      '<ul class="scan-how">' +
+      '<li>拍書脊時正面對着書架，一次拍一排，字要看得清楚。</li>' +
+      '<li>條碼在你的裝置上讀取。書脊、封面，以及讀不到條碼的封底，照片會送到義守書店的伺服器，由 AI 辨認文字，不會保存。</li>' +
+      '</ul>' +
       '</div>'
     );
+  }
+
+  /** Everything after a photo except the strips: waiting, a shelf, one book. */
+  function scanResultHtml() {
+    var picture = scan.thumb ? '<img class="scan-photo" src="' + scan.thumb + '" alt="你拍的照片">' : '';
+    if (scan.view === 'busy') {
+      return picture + '<p class="scan-busy" role="status">' + escapeHtml(scan.busy) + '</p>';
+    }
+    if (scan.view === 'books') {
+      return picture + '<div id="scan-barcodes"></div><div id="scan-found"></div>';
+    }
+    var read = scan.read || {};
+    var said = [read.title && '《' + read.title + '》', read.author, read.isbn && 'ISBN ' + read.isbn].filter(Boolean).join(' ');
+    return picture + '<div class="scan-which">' +
+      '<h1 class="scan-h">' + (scan.view === 'which' ? '是哪一本？' : scan.note ? '未能辨認' : '目錄裡找不到') + '</h1>' +
+      (scan.note ? '<p class="scan-lead">' + escapeHtml(scan.note) + '</p>' : '') +
+      (said ? '<p class="scan-lead">照片讀到：' + escapeHtml(said) + '</p>' : '') +
+      '<div id="scan-options">' + optionsHtml(scan.rows) + '</div>' +
+      '<label class="scan-field" for="scan-title">' + (scan.view === 'which' ? '都不是？輸入書名或 ISBN' : '輸入書名或 ISBN') +
+      '<input id="scan-title" type="search" autocomplete="off" spellcheck="false"></label>' +
+      (said ? '<p class="scan-tip">目錄沒有這本書？<a href="' + escapeAttr(addHref(read)) + '">新增到目錄</a></p>' : '') +
+      '</div>';
+  }
+
+  function optionsHtml(rows) {
+    if (!rows.length) return '';
+    return '<ul class="scan-cands">' + rows.map(function (row) {
+      return '<li><a class="scan-cand" href="' + escapeAttr(BookUrl.href(row)) + '">' + candidateHtml(row) + '</a></li>';
+    }).join('') + '</ul>';
+  }
+
+  function candidateHtml(row) {
+    return '<span class="scan-cand-title">' + escapeHtml(displayTitle(row)) +
+      (row.subtitle ? ' <small>' + escapeHtml(row.subtitle) + '</small>' : '') + '</span>' +
+      '<span class="scan-cand-meta">' + escapeHtml(aboutRow(row)) + '</span>';
+  }
+
+  function aboutRow(row) {
+    return [(row.authors || []).join('、'), row.publisher, row.year, row.isbn].filter(Boolean).join(' · ');
+  }
+
+  /** 新增一本書, with what the photo said filled in. */
+  function addHref(read) {
+    var given = { title: read.title, subtitle: read.subtitle, authors: read.author, publisher: read.publisher, isbn: read.isbn };
+    var params = new URLSearchParams();
+    Object.keys(given).forEach(function (key) { if (given[key]) params.set(key, given[key]); });
+    return '#/add?' + params.toString();
+  }
+
+  function bindWhich() {
+    var box = document.getElementById('scan-title');
+    var token = 0;
+    var timer = null;
+    box.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var mine = ++token;
+        findTyped(box.value).then(function (rows) {
+          var host = document.getElementById('scan-options');
+          if (mine !== token || !host) return;
+          host.innerHTML = optionsHtml(rows) || (box.value.trim() ? '<p class="scan-hint">找不到，再試別的字。</p>' : '');
+        }, function (err) {
+          var host = document.getElementById('scan-options');
+          if (mine === token && host) host.innerHTML = '<p class="scan-warn">' + escapeHtml('搜尋失敗：' + ((err && err.message) || err)) + '</p>';
+        });
+      }, 300);
+    });
+  }
+
+  /* ---- a shelf that has been read ---- */
+
+  /**
+   * Every book the photo gave, ticked when the match is certain. A book with
+   * several editions is left for the reader to tick: putting the wrong one on
+   * a shelf is worse than a tap.
+   */
+  function renderFound() {
+    var host = document.getElementById('scan-found');
+    if (!host) return;
+    var waiting = scan.books.some(function (b) { return b.state === 'looking'; });
+    var chosen = chosenIds();
+
+    host.innerHTML =
+      '<h1 class="scan-h">' + (scan.books.length ? '讀到 ' + fmt(scan.books.length) + ' 本書' : '認不出書名') + '</h1>' +
+      (scan.note ? '<p class="scan-lead" role="status">' + escapeHtml(scan.note) +
+        (scan.saved ? ' <a href="#/shelf">到我的書架</a>' : '') + '</p>' : '') +
+      '<ul class="scan-books">' + scan.books.map(foundHtml).join('') + '</ul>' +
+      '<div class="scan-add">' +
+      (scan.books.length
+        ? '<button class="btn primary" id="scan-add" type="button"' + (chosen.length && !scan.saving ? '' : ' disabled') + '>' +
+          (scan.saving ? '加入中…' : waiting ? '對照目錄中…' : '加入我的書架（' + fmt(chosen.length) + '）') + '</button>'
+        : '') +
+      '<button class="btn" id="scan-missed" type="button">有書漏了？逐條書脊對照</button>' +
+      '</div>';
+
+    // Assigned, not added: see renderFilm.
+    host.onclick = function (e) {
+      if (e.target.id === 'scan-add') addFound();
+      if (e.target.id === 'scan-missed') cutByHand('');
+    };
+    host.onchange = function (e) {
+      var at = e.target.closest('[data-found]');
+      if (!at) return;
+      var book = scan.books[Number(at.getAttribute('data-found'))];
+      if (e.target.type === 'checkbox') book.on = e.target.checked;
+      else if (e.target.tagName === 'SELECT') { book.pick = Number(e.target.value); book.on = true; }
+      else return lookAgain(book, e.target.value);
+      renderFound();
+    };
+  }
+
+  function foundHtml(book, i) {
+    var row = book.rows[book.pick];
+    var read = book.read;
+    if (book.state === 'looking' || !row) {
+      return '<li class="scan-book is-missing" data-found="' + i + '"><div>' +
+        '<span class="scan-cand-title">' + escapeHtml(read.title || read.isbn) + '</span>' +
+        (book.state === 'looking'
+          ? '<span class="scan-cand-meta">對照目錄…</span>'
+          : '<span class="scan-cand-meta">' + (book.state === 'failed' ? '搜尋失敗，按 Enter 再試' : '目錄裡找不到。改一改書名再試，或者') +
+            (book.state === 'failed' ? '' : '<a href="' + escapeAttr(addHref(read)) + '">新增到目錄</a>') + '</span>' +
+            '<input type="search" enterkeyhint="search" aria-label="書名" value="' + escapeAttr(book.typed || read.title) + '">') +
+        '</div></li>';
+    }
+    var owned = Shelf.has(row.id);
+    return '<li class="scan-book" data-found="' + i + '">' +
+      '<label><input type="checkbox"' + (owned || book.on ? ' checked' : '') + (owned ? ' disabled' : '') + '>' +
+      '<span>' + candidateHtml(row) +
+      (book.sure || owned || (book.typed || read.title) === displayTitle(row) ? '' : '<span class="scan-cand-meta">照片讀到：' + escapeHtml(book.typed || read.title) + '</span>') +
+      '</span></label>' +
+      (owned ? '<span class="scan-conf">已在書架</span>' : book.sure || book.on ? '' : '<span class="scan-conf">請核對</span>') +
+      '<a class="scan-open" href="' + escapeAttr(BookUrl.href(row)) + '" target="_blank" rel="noopener">查看</a>' +
+      (book.rows.length > 1 && !owned
+        ? '<select aria-label="其他可能">' + book.rows.map(function (r, n) {
+            return '<option value="' + n + '"' + (n === book.pick ? ' selected' : '') + '>' +
+              escapeHtml([displayTitle(r), aboutRow(r)].filter(Boolean).join(' · ')) + '</option>';
+          }).join('') + '</select>'
+        : '') +
+      '</li>';
+  }
+
+  /** The records to add: ticked, not on the shelf yet, each once. */
+  function chosenIds() {
+    var ids = {};
+    scan.books.forEach(function (book) {
+      var row = book.on && book.rows[book.pick];
+      if (row && !Shelf.has(row.id)) ids[row.id] = true;
+    });
+    return Object.keys(ids);
+  }
+
+  function addFound() {
+    var ids = chosenIds();
+    if (!ids.length || !Shelf.canWrite()) return;
+    scan.saving = true;
+    renderFound();
+    Shelf.addAll(ids).then(function () {
+      scan.saved = true;
+      scan.note = '已加入 ' + fmt(ids.length) + ' 本。';
+    }, function (err) {
+      scan.saved = false;
+      scan.note = '未能加入書架：' + ((err && err.message) || err) + '。請再試一次。';
+    }).then(function () {
+      scan.saving = false;
+      renderFound();
+    });
+  }
+
+  function lookAgain(book, text) {
+    if (!text.trim()) return;
+    book.typed = text;
+    book.state = 'looking';
+    renderFound();
+    findTyped(text).then(function (rows) {
+      book.rows = rows;
+      book.pick = 0;
+      book.on = book.sure = false;
+      book.state = '';
+    }, function () { book.state = 'failed'; }).then(renderFound);
   }
 
   function scanWorkHtml() {
     var done = scan.strips.filter(function (s) { return s.state === 'done'; }).length;
     return (
-      '<div class="scan">' +
-      '<a class="backlink" href="#/shelf">← 返回我的書架</a>' +
+      '<div class="scan">' + SCAN_BACK +
       '<div class="scan-bar">' +
       '<p class="scan-tally">找到 <strong>' + fmt(scan.strips.length) + '</strong> 條書脊' +
       ' · 已加入 <strong>' + fmt(done) + '</strong> 本</p>' +
@@ -3890,8 +4141,6 @@
       '<button class="btn small" id="scan-coarser" type="button" title="切得粗一點">較少</button>' +
       '<button class="btn small" id="scan-finer" type="button" title="切得細一點">較多</button>' +
       '</span>' +
-      '<label class="btn small" for="scan-file">換一張' +
-      '<input id="scan-file" type="file" accept="image/*" capture="environment" hidden></label>' +
       '</div>' +
       '</div>' +
       (scan.note ? '<p class="scan-note">' + escapeHtml(scan.note) + '</p>' : '') +
@@ -3999,7 +4248,7 @@
       if (list.length) {
         origins =
           '<p class="scan-tip">辨識引擎來自 ' + escapeHtml(list.join('、')) +
-          '，按下才會下載。書脊的影像不會離開這部裝置。</p>';
+          '，按下才會下載。這樣辨識時，書脊的影像不會離開這部裝置。</p>';
       }
     }
 
@@ -4346,12 +4595,18 @@
 
   /* ---- taking the photograph apart ---- */
 
-  function bindScanFile() {
-    var input = document.getElementById('scan-file');
-    if (!input) return;
-    input.addEventListener('change', function (e) {
-      var file = e.target.files && e.target.files[0];
-      if (file) takePhoto(file);
+  function bindPhotoInputs() {
+    el.scan.querySelectorAll('input[data-photo]').forEach(function (input) {
+      var kind = input.getAttribute('data-photo');
+      input.addEventListener('click', function (e) {
+        // Asked before the photo rather than after it. A barcode needs no
+        // account.
+        if (kind !== 'back' && !Shelf.canWrite()) e.preventDefault();
+      });
+      input.addEventListener('change', function () {
+        var file = input.files && input.files[0];
+        if (file) takePhoto(kind, file);
+      });
     });
   }
 
@@ -4364,29 +4619,169 @@
     if (finer) finer.addEventListener('click', function () { resplit(scan.sensitivity - 0.35, 'more'); });
   }
 
-  function takePhoto(file) {
-    el.scan.innerHTML =
-      '<div class="scan"><a class="backlink" href="#/shelf">← 返回我的書架</a>' +
-      '<p class="scan-busy">正在處理照片…</p></div>';
+  function takePhoto(kind, file) {
+    var job = ++scan.job;
+    var current = function () { return job === scan.job; };
+    Object.assign(scan, {
+      view: 'busy', kind: kind, busy: '正在處理照片…', note: '', thumb: '', photo: null, prepared: null,
+      books: [], strips: [], barcodes: null, read: null, rows: [], saved: false, saving: false,
+    });
+    renderScan();
 
-    window.ShelfScan.prepare(file)
-      .then(function (prepared) {
-        scan.prepared = prepared;
-        scan.sensitivity = 1;
-        scan.barcodes = null;
-        cutStrips();
-        // Not awaited: the strips are usable immediately and the barcode
-        // lookups need the backend, which may still be opening.
-        findBarcodes();
-      })
-      .catch(function (err) {
-        el.scan.innerHTML =
-          '<div class="scan"><a class="backlink" href="#/shelf">← 返回我的書架</a>' +
-          '<p class="scan-warn">讀不到這張照片：' + escapeHtml(String(err && err.message ? err.message : err)) +
-          '</p><p><label class="btn primary" for="scan-file">再選一張' +
-          '<input id="scan-file" type="file" accept="image/*" hidden></label></p></div>';
-        bindScanFile();
+    window.ShelfScan.photo(file).then(function (photo) {
+      if (!current()) return;
+      scan.photo = photo;
+      scan.thumb = window.ShelfScan.thumb(photo);
+      scan.busy = KINDS[kind].busy;
+      renderScan();
+      // After the picture is on screen: finding a barcode can hold the page
+      // for a moment.
+      return new Promise(function (resolve) { setTimeout(resolve, 50); })
+        .then(function () { return window.ShelfScan.barcodes(photo); })
+        .then(function (isbns) {
+          if (!current()) return;
+          return kind === 'spine' ? readShelf(isbns, current) : readOne(kind, isbns, current);
+        });
+    }).catch(function (err) {
+      if (!current()) return;
+      showLost('讀不到這張照片：' + ((err && err.message) || err));
+    });
+  }
+
+  function showLost(note) {
+    scan.view = 'lost';
+    scan.note = note;
+    renderScan();
+  }
+
+  /** A cover or a back: one book, and straight to it when there is no doubt. */
+  function readOne(kind, isbns, current) {
+    return findIsbns(isbns).then(function (hits) {
+      if (!current()) return;
+      if (hits.length === 1) return openFound(hits[0].book);
+      if (hits.length) {
+        scan.rows = hits.map(function (hit) { return hit.book; });
+        scan.view = 'which';
+        return renderScan();
+      }
+      if (isbns.length) {
+        // Read with certainty and not here: a model would say no more.
+        scan.read = { isbn: isbns[0] };
+        return showLost('');
+      }
+      if (Shelf.remote() && !Shelf.signedIn()) {
+        return showLost('照片裡找不到條碼。把條碼拍得大一點、清楚一點，或者登入後由 AI 辨認。');
+      }
+      scan.busy = '找不到條碼，正在辨認文字…';
+      if (kind === 'cover') scan.busy = KINDS.cover.busy;
+      renderScan();
+      return askModel(kind).then(function (books) {
+        if (!current()) return;
+        if (!books.length) return showLost('認不出是哪本書。試試拍得近一點、光線均勻一點。');
+        scan.read = books[0];
+        return identify(books[0]).then(function (match) {
+          if (!current()) return;
+          if (match.sure) return openFound(match.rows[0]);
+          scan.rows = match.rows;
+          scan.view = match.rows.length ? 'which' : 'lost';
+          renderScan();
+        });
+      }).catch(function (err) {
+        if (current()) showLost(modelError(err));
       });
+    });
+  }
+
+  /** Opens the book, unless the reader has gone elsewhere meanwhile. */
+  function openFound(row) {
+    scan.view = 'intro';
+    if (!el.scan.hidden) window.Nav.go(BookUrl.href(row));
+  }
+
+  /** A row of spines. Whatever goes wrong, the strips are there to fall back on. */
+  function readShelf(isbns, current) {
+    if (isbns.length) {
+      findIsbns(isbns).then(function (hits) {
+        if (!current()) return;
+        scan.barcodes = hits;
+        renderBarcodes();
+      }).catch(function () { /* the spines are still being read */ });
+    }
+    if (!Shelf.remote()) return cutByHand('');
+    return askModel('spine').then(function (books) {
+      if (!current()) return;
+      scan.books = books.map(function (read) {
+        return { read: read, rows: [], pick: 0, sure: false, on: false, state: 'looking' };
+      });
+      scan.view = 'books';
+      scan.note = books.length ? '' : '試試正面拍、距離近一點、一次一排。';
+      renderScan();
+
+      // A few at a time: each is a search, and a full shelf is forty.
+      var next = 0;
+      var work = function () {
+        var book = scan.books[next++];
+        if (!book || !current()) return;
+        return identify(book.read).then(function (match) {
+          book.rows = match.rows;
+          book.sure = book.on = match.sure;
+          book.state = '';
+        }, function () { book.state = 'failed'; }).then(function () {
+          if (current()) renderFound();
+          return work();
+        });
+      };
+      return Promise.all([work(), work(), work(), work()]);
+    }, function (err) {
+      if (current()) cutByHand(modelError(err) + '可以逐條書脊對照：');
+    });
+  }
+
+  function askModel(kind) {
+    var late = new Promise(function (resolve, reject) {
+      setTimeout(function () { reject(new Error('timeout')); }, 120000);
+    });
+    return Promise.race([Market.recognize(kind, window.ShelfScan.jpeg(scan.photo)), late])
+      .then(function (answer) { return answer.books || []; });
+  }
+
+  function modelError(err) {
+    if (err && err.status === 429) return '今天的辨認次數已用完，明天再試。';
+    if (err && (err.status === 401 || err.status === 403)) return '請重新登入後再試。';
+    return 'AI 辨認暫時用不到。';
+  }
+
+  /** Who a book is, from what was read off it: matchBook in scan-match.js. */
+  function identify(read) {
+    var isbn = window.Ean13.isbnFrom(read.isbn);
+    return ensureSource().then(function () {
+      return isbn ? lookupIsbn(isbn) : null;
+    }).then(function (row) {
+      if (row) return { sure: true, rows: [row] };
+      if (!read.title) return { sure: false, rows: [] };
+      var found = source.lookup
+        ? (function (expr) { return expr ? source.lookup(expr, 40) : []; })(window.bookExpression(read))
+        : localScan(read.title, 40);
+      return Promise.resolve(found).then(function (rows) { return window.matchBook(rows, read); });
+    });
+  }
+
+  /** What a reader typed: an ISBN, or a few characters of the title. */
+  function findTyped(text) {
+    var isbn = window.Ean13.isbnFrom(text);
+    if (isbn) return ensureSource().then(function () { return lookupIsbn(isbn); }).then(function (row) { return row ? [row] : []; });
+    if (window.normalizeForRun(text).length < 2) return Promise.resolve([]);
+    return scanLookup(text, 24).then(function (rows) { return window.rankCandidates(rows, text).slice(0, 8); });
+  }
+
+  /** Leaves the model out of it: the strips, answered by typing. */
+  function cutByHand(note) {
+    window.ShelfScan.prepare(scan.photo.canvas).then(function (prepared) {
+      scan.prepared = prepared;
+      scan.sensitivity = 1;
+      cutStrips();
+      if (note) { scan.note = note; renderScan(); }
+    });
   }
 
   function cutStrips() {
@@ -4396,6 +4791,7 @@
       strip.candidates = null;
       return strip;
     });
+    scan.view = 'strips';
     scan.current = scan.strips.length ? 0 : -1;
     scan.note = scan.strips.length
       ? ''
@@ -4443,31 +4839,14 @@
     renderScan();
   }
 
-  function findBarcodes() {
-    window.ShelfScan.barcodes(scan.prepared)
-      .then(function (hits) {
-        if (!hits.length) return;
-        return ensureSource().then(function () {
-          // One exact query each. An ISBN is a single token in the index, so
-          // this is a point lookup, not a search.
-          return Promise.all(
-            hits.map(function (hit) {
-              return lookupIsbn(hit.isbn)
-                .then(function (book) {
-                  return book ? { isbn: hit.isbn, book: book } : null;
-                })
-                .catch(function () { return null; });
-            })
-          );
-        });
-      })
-      .then(function (found) {
-        scan.barcodes = (found || []).filter(Boolean);
-        renderBarcodes();
-      })
-      .catch(function () {
-        scan.barcodes = [];
-      });
+  /** The books for ISBNs read off barcodes; those not in the catalogue are left out. */
+  function findIsbns(isbns) {
+    if (!isbns.length) return Promise.resolve([]);
+    return ensureSource().then(function () {
+      return Promise.all(isbns.map(function (isbn) {
+        return lookupIsbn(isbn).then(function (book) { return book ? { isbn: isbn, book: book } : null; });
+      }));
+    }).then(function (hits) { return hits.filter(Boolean); });
   }
 
   /* ---------------- render: bookshelf ---------------- */
@@ -4514,7 +4893,7 @@
       out.push(
         mine
           ? '<p class="shelf-empty">書架還是空的。在任何書刊上按「＋ 我有」，就會收進這裡。' +
-            '<br>或者 <a href="#/scan">拍一張書架的照片</a>，逐條書脊對照目錄。</p>'
+            '<br>或者 <a href="#/scan">拍一張書架的照片</a>，自動逐本辨認。</p>'
           : '<p class="shelf-empty">這個分享連結沒有包含任何書刊。</p>'
       );
       out.push('</div>');
