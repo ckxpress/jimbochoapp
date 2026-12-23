@@ -151,6 +151,16 @@ check('an Open Library title has a full record of its own', d.path === '97807352
 d = await get('/isbn/9780735211292');
 check('and a page', d.status === 200 && d.html.includes('Atomic Habits'), d.status);
 
+/* ---- the book itself comes before those that copy its name */
+const known = [['Atomic Habits Journal', 400000], ['Atomic Habits', 0], ['Atomic Habits Workbook for Atomic Habits', 1500]];
+known.forEach(([title, n], i) => {
+  add('open-library:OL' + (i + 1) + 'M', '', title);
+  db.prepare('UPDATE books SET rowid = ? WHERE rowid = ?').run(500000000000 + n, rowid);
+  db.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').run(500000000000 + n, title.toLowerCase());
+});
+d = await api('/api/search?facets=0&q=' + encodeURIComponent('"atomic" AND "habits"*'));
+check('a search puts the best known book first', d.rows.map((r) => r.id).join() === 'open-library:OL2M,open-library:OL3M,open-library:OL1M', d);
+
 /* ---- the counts, for the site build */
 d = await api('/api/facet-counts');
 check('every count is listed, and where the next page starts', d.counts.length === 2 && d.next === null &&

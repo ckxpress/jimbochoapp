@@ -20,6 +20,7 @@
 import { avatarImage, handleMarket } from './market.js';
 import { COLUMNS, findBook, listNumbers, withPaths } from './book.js';
 import { bookPage, userPage } from './page.js';
+import Outside from '../../tools/d1/outside.js';
 
 export { COLUMNS, findBook, withPaths };
 
@@ -28,7 +29,7 @@ export { COLUMNS, findBook, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-23h';
+const VERSION = '2026-12-24a';
 
 const PAGE_MAX = 60;
 
@@ -334,6 +335,20 @@ export function buildWhere(match, filters, skipKey) {
   };
 }
 
+/* How well the words fit, times how well known the book is.
+ *
+ * Words alone put "Atomic Habits" ninth for its own name, after journals and
+ * workbooks that repeat it. The English titles from Open Library are numbered
+ * most read first (tools/d1/outside.js), so the rowid says how well known one
+ * is. The catalogue's own books, whose readers nobody counted, stand about
+ * where the 50,000th of those does; among themselves their order is unchanged.
+ * bm25() is negative, so a larger factor means further up. */
+const RELEVANCE = 'bm25(books_fts) * CASE' +
+  ' WHEN b.rowid < ' + Outside.ROWID_BASE + ' OR b.rowid >= ' + Outside.ROWID_END + ' THEN 1.5' +
+  [[100, 5], [300, 3.5], [2000, 2.5], [10000, 2], [50000, 1.5], [150000, 1.2]]
+    .map(([n, factor]) => ' WHEN b.rowid < ' + (Outside.ROWID_BASE + n) + ' THEN ' + factor).join('') +
+  ' ELSE 1 END';
+
 export function order(sort, hasMatch) {
   const t = 'b.zh_first, b.title_display';
   switch (sort) {
@@ -342,7 +357,7 @@ export function order(sort, hasMatch) {
     case 'year': return "b.year, b.cover = '', " + t;
     case 'year-desc': return "b.year DESC, b.cover = '' DESC, b.zh_first DESC, b.title_display DESC";
     case 'publisher': return "b.publisher, b.cover = '', " + t;
-    default: return hasMatch ? 'bm25(books_fts)' : "b.cover = '', " + t;
+    default: return hasMatch ? RELEVANCE : "b.cover = '', " + t;
   }
 }
 
