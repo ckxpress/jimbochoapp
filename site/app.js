@@ -4734,6 +4734,7 @@
 
     var priced = sharedPrices ? Object.keys(sharedPrices).length : 0;
     var total = Object.keys(sharedPrices || {}).reduce(function (n, k) { return n + (sharedPrices[k] || 0); }, 0);
+    if (mine && Shelf.remote()) out.push('<div class="shelf-share" id="shelf-share" role="group" aria-label="分享書架" hidden></div>');
     out.push(
       '<p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
         (priced ? ' · 已標價 <strong>' + fmt(priced) + '</strong> 本，合計 <strong>' + money(total, 'HKD') + '</strong>' : '') +
@@ -4747,7 +4748,6 @@
           '<label class="btn" for="shelf-import">批量匯入<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
           '<button class="btn" id="shelf-export">匯出</button>' +
           '</div>' +
-          (Shelf.remote() ? '<div class="shelf-share" id="shelf-share" role="group" aria-label="分享書架" hidden></div>' : '') +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
               '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
