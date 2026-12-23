@@ -1290,52 +1290,49 @@ a.tag-link:focus-visible {
 
 /* ---------- bookshelf ---------- */
 
-/* At the right end of the author and publisher lines, level with the last of
-   them. Never on the cover: covers are shown clean. */
+/* A row's cards are equally tall: the title starts at the top, and the author
+   and publisher lines end at the bottom, so both line up across the row. */
+.grid:not(.list) .card-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+/* The shelf sign ends the last of those lines, in their own size. Never on
+   the cover: covers are shown clean. */
 .card-foot {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+  margin-top: auto;
 }
-/* One line more than elsewhere, for the width the button takes. */
+/* One line more than elsewhere, for the width the sign takes. */
 .card-foot .card-meta {
   flex: 1 1 auto;
-  align-self: flex-start; /* a lone author line stays under the title */
   min-width: 0;
   -webkit-line-clamp: 3;
 }
 .own-icon {
   flex: none;
-  width: 30px;
-  height: 30px;
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  line-height: 1;
+  font: inherit;
+  font-size: 12px; /* .card-meta's */
   color: var(--text-soft);
-  background: var(--bg-elev);
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
+  background: none;
+  border: 0;
   cursor: pointer;
-  transition: border-color 0.12s ease, color 0.12s ease;
 }
-/* Fingers get a 44px target without a bigger circle. */
+/* Room for a finger around a sign the size of a letter. */
 .own-icon::after {
   content: '';
   position: absolute;
-  inset: -8px;
+  inset: -16px -14px -16px -8px;
 }
-.own-icon:hover {
-  border-color: var(--accent-ink);
+.own-icon:hover,
+.own-icon.owned {
   color: var(--accent-ink);
 }
-.own-icon.owned,
-.own-icon.owned:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+.own-icon.owned {
+  font-weight: 700;
 }
 .own-inline {
   align-self: flex-start;

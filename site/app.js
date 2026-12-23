@@ -2601,10 +2601,10 @@
       if (!body) return;
       group.note = document.createElement('p');
       group.note.className = 'card-dupes';
-      // Before the 我有 button, which the list view puts last in the body:
-      // appending would otherwise leave a note about the catalogue sitting
-      // underneath the one control on the card.
-      body.insertBefore(group.note, body.querySelector('.own-inline'));
+      // Before what each view puts last in the body: the 我有 button in the
+      // list, and in the grid the author and publisher lines, which line up
+      // along the bottom of a row.
+      body.insertBefore(group.note, body.querySelector('.own-inline, .card-foot'));
     }
 
     group.note.textContent = '另有 ' + extra + ' 筆相同書目';
