@@ -4,7 +4,7 @@
 #   sh tools/open-library/fetch.sh <directory> <YYYY-MM-DD>
 #
 # The date names one month's dumps, so that all four files are the same one's:
-# `sh tools/open-library/fetch.sh --latest` prints the newest.
+# `sh tools/open-library/fetch.sh --latest` prints the newest. Needs aria2.
 set -eu
 
 if [ "${1:-}" = --latest ]; then
@@ -15,17 +15,26 @@ fi
 
 DIR=${1:?usage: fetch.sh <directory> <YYYY-MM-DD>}
 DATE=${2:?usage: fetch.sh <directory> <YYYY-MM-DD>}
+BASE=${OL_DUMPS:-https://archive.org/download/ol_dump_$DATE}
 mkdir -p "$DIR"
+: > "$DIR/log"
 for name in reading-log works authors editions; do
-  file="$DIR/ol_dump_$name.txt.gz"
+  file="ol_dump_$name.txt.gz"
+  echo "$(date -u +%H:%M) $name"
+  # In four parts at once, stopped and resumed when one slows to a crawl.
+  # The first run took these one connection at a time with no such limit, and
+  # sat on the 10 GB one for five and a half hours until it was stopped.
   tries=0
-  # Resumed from where it stopped: a 10 GB transfer does get cut off.
-  until curl -fL -sS -C - -o "$file" \
-    "https://archive.org/download/ol_dump_$DATE/ol_dump_${name}_$DATE.txt.gz"
+  until aria2c -d "$DIR" -o "$file" -c -x4 -s4 -k20M \
+    --lowest-speed-limit=100K --connect-timeout=30 --timeout=60 \
+    --max-tries=5 --retry-wait=10 --file-allocation=none \
+    --console-log-level=error --show-console-readout=false --summary-interval=120 --download-result=hide \
+    "$BASE/ol_dump_${name}_$DATE.txt.gz" >> "$DIR/log" 2>&1
   do
     tries=$((tries + 1))
-    [ "$tries" -lt 20 ] || { echo "✗ could not download $name" >&2; exit 1; }
-    sleep 15
+    echo "  stopped, $(du -h "$DIR/$file" 2>/dev/null | cut -f1) so far: $(grep -o 'errorCode=.*' "$DIR/log" | tail -1)"
+    [ "$tries" -lt 100 ] || { echo "✗ could not download $name" >&2; exit 1; }
+    sleep "${OL_WAIT:-15}"
   done
-  ls -lh "$file" | awk '{ print "  " $5 "  " $NF }'
+  ls -lh "$DIR/$file" | awk '{ print "  " $5 "  " $NF }'
 done

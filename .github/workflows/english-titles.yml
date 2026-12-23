@@ -75,13 +75,20 @@ jobs:
           path: build/open-library/books.ndjson
           key: english-${{ steps.dumps.outputs.date }}-${{ inputs.how_many }}-${{ hashFiles('tools/open-library/select.mjs', 'workers/search/lookup.js', 'site/ean13.js') }}
 
-      - name: Pick the most read books
+      - name: Download the dumps
         if: inputs.action != 'remove' && steps.pick.outputs.cache-hit != 'true'
+        timeout-minutes: 180
         run: |
+          sudo apt-get install -y -qq aria2
           # The runner's own toolchains take the room the dumps need.
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-          mkdir -p build/open-library
           sh tools/open-library/fetch.sh /tmp/dumps '${{ steps.dumps.outputs.date }}'
+
+      - name: Pick the most read books
+        if: inputs.action != 'remove' && steps.pick.outputs.cache-hit != 'true'
+        timeout-minutes: 90
+        run: |
+          mkdir -p build/open-library
           node --max-old-space-size=12000 tools/open-library/select.mjs /tmp/dumps build/open-library/books.ndjson "$HOW_MANY"
           rm -rf /tmp/dumps
 
