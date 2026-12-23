@@ -148,10 +148,10 @@ a {
   height: 32px;
   aspect-ratio: 1490 / 368;
 }
-.brand .brand-name-square {
+.brand .brand-initial {
   display: none;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
 }
 
 .search {
@@ -1177,7 +1177,7 @@ a.tag-link:focus-visible {
   .brand .brand-name {
     display: none;
   }
-  .brand .brand-name-square {
+  .brand .brand-initial {
     display: block;
   }
   .hint {
