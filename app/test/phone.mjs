@@ -118,6 +118,13 @@ check('a sign-in link reaches the sign-in page', asked === '#/signin-confirm', a
 await wait(2000);
 shot('5-sign-in-link');
 
+// The form a browser uses to pass it on: appLink in site/market.js.
+open('https://justbooks.store/isbn/9786267792230');
+await until(`location.pathname.startsWith('/isbn/')`);
+sh(`am start -W -c android.intent.category.BROWSABLE 'intent://justbooks.store/?mode=signIn&oobCode=not-a-real-code#Intent;scheme=https;package=${APP};end'`);
+const passed = await until(`location.hash === '#/signin-confirm' && location.hash`);
+check('a browser can pass a sign-in on to the app', passed === '#/signin-confirm', passed);
+
 // The same link with no connection, in an app that has nothing saved yet.
 sh('cmd connectivity airplane-mode enable');
 sh(`pm clear ${APP}`);

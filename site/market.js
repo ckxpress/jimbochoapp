@@ -131,6 +131,8 @@
     // where this one's storage is not: so the invite rides in the link too.
     var invite = localStorage.getItem(INVITE);
     if (invite) back += '?invite=' + encodeURIComponent(invite);
+    // Asked for in the phone app (app/), which is where it must be finished.
+    if (window.Capacitor) back += (invite ? '&' : '?') + 'app=1';
     localStorage.setItem(PENDING, email);
     return identity('accounts:sendOobCode', {
       requestType: 'EMAIL_SIGNIN',
@@ -168,6 +170,27 @@
       } catch (e) { /* not a URL */ }
     }
     return '';
+  }
+
+  /* The email's link goes through Firebase's own address, so on a phone it
+     opens a browser even when the app asked for it. That browser has neither
+     the address nor the app's storage. Where the app should take over, this is
+     the address that opens it: Chrome's intent: form, which needs a tap. */
+  function appLink(code) {
+    if (window.Capacitor || !/Android/.test(navigator.userAgent)) return '';
+    var params = new URLSearchParams(location.search);
+    var nested = params.get('link') || params.get('continueUrl');
+    var asked = params.get('app');
+    if (!asked && nested) {
+      try { asked = new URL(nested).searchParams.get('app'); } catch (e) { /* not a URL */ }
+    }
+    if (asked !== '1') return '';
+    var query = '/?mode=signIn&oobCode=' + encodeURIComponent(code);
+    var invite = localStorage.getItem(INVITE);
+    if (invite) query += '&invite=' + encodeURIComponent(invite);
+    // The last part is for a phone the app has been removed from.
+    return 'intent://' + location.host + query + '#Intent;scheme=https;package=store.justbooks.app;' +
+      'S.browser_fallback_url=' + encodeURIComponent(location.origin + query) + ';end';
   }
 
   function finishLink(email, code) {
@@ -372,6 +395,7 @@
   var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/add'];
   var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
   var pendingCode = '';
+  var pendingApp = ''; // where to finish it instead, see appLink
 
   function handles(path) {
     if (!ENABLED) return false;
@@ -439,6 +463,17 @@
   /* The link was opened on a device that did not ask for it, so the address
      is not in localStorage. Firebase requires it to match; ask for it. */
   function renderConfirmEmail(host, code) {
+    if (pendingApp) {
+      host.innerHTML =
+        '<div class="mk"><h1>完成登入</h1><p>你在義守書店 app 索取了這條登入連結，請返回 app 完成登入。</p>' +
+        '<p><a class="btn primary" href="' + esc(pendingApp) + '">在 app 登入</a></p>' +
+        '<p><button type="button" class="btn ghost">改為在這個瀏覽器登入</button></p></div>';
+      host.querySelector('button').addEventListener('click', function () {
+        pendingApp = '';
+        renderConfirmEmail(host, code);
+      });
+      return;
+    }
     host.innerHTML =
       '<div class="mk"><h1>完成登入</h1><p>請再輸入一次你的電郵地址，以確認是你本人。</p>' +
       '<form class="mk-form" id="mk-confirm"><label><span>電郵</span>' +
@@ -1478,8 +1513,9 @@
       if (signedIn()) loadMe().catch(function () {});
       return Promise.resolve();
     }
+    pendingApp = appLink(code);
     var email = localStorage.getItem(PENDING);
-    if (email) {
+    if (email && !pendingApp) {
       return finishLink(email, code).then(function () { afterSignIn(); }, function (err) {
         history.replaceState(null, '', '/#/signin');
         alert(err.message);
