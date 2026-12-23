@@ -270,6 +270,14 @@ check('received copy is gone', db.prepare('SELECT status FROM copies WHERE id = 
 
 r = await call('GET', '/api/requests', B);
 check('buyer lists their requests', r.status === 200 && r.json.requests.length === 1 && r.json.requests[0].last_message === '順豐到付，謝謝', r);
+{
+  const bookId = r.json.requests[0].book_id;
+  const before = db.prepare('SELECT cover FROM books WHERE id = ?').get(bookId).cover;
+  db.prepare('UPDATE books SET cover = ? WHERE id = ?').run('https://example.com/cover.jpg', bookId);
+  const s = await call('GET', '/api/requests', B);
+  check('each request comes with the cover of its book', s.json.requests[0].cover === 'https://example.com/cover.jpg', s);
+  db.prepare('UPDATE books SET cover = ? WHERE id = ?').run(before, bookId);
+}
 
 /* ------------------------------------------------ paying by FPS through Airwallex */
 

@@ -845,14 +845,17 @@ mark {
   flex: 0 0 62px;
   width: 62px;
 }
+.mk-cover .cover-fallback,
 .grid.list .cover-fallback {
   padding: 6px 5px;
 }
+.mk-cover .cover-fallback .ft,
 .grid.list .cover-fallback .ft {
   font-size: 9px;
   line-height: 1.2;
   -webkit-line-clamp: 5;
 }
+.mk-cover .cover-fallback .fa,
 .grid.list .cover-fallback .fa {
   display: none;
 }
@@ -2340,6 +2343,21 @@ a.scan-cand {
 }
 .mk-list li .btn {
   margin-top: 6px;
+}
+/* A trade: the cover, the size it has in the list view, then what is said of it. */
+.mk-trades li {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 14px 0;
+}
+.mk-cover {
+  flex: 0 0 62px;
+}
+.mk-trade {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .mk-tag {
   display: inline-block;

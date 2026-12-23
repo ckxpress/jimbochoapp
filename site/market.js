@@ -1026,13 +1026,20 @@
       var rows = d.requests;
       showTradeCount(rows);
       box.innerHTML = '<h1 class="sr-only">交易</h1>' +
-        (rows.length ? '<ul class="mk-list">' + rows.map(function (q) {
+        (rows.length ? '<ul class="mk-list mk-trades">' + rows.map(function (q) {
           var who = q.role === 'buyer' ? '向 ' + esc(q.seller_name) + ' 索取' : esc(q.buyer_name) + ' 想要';
-          return '<li><a href="#/request/' + encodeURIComponent(q.id) + '">' + esc(q.title || q.book_id) + '</a>' +
+          var href = '#/request/' + encodeURIComponent(q.id);
+          // The cover opens the trade too; the title already says so to a keyboard or a screen reader.
+          return '<li><a class="mk-cover" href="' + href + '" tabindex="-1" aria-hidden="true"></a>' +
+            '<div class="mk-trade"><a href="' + href + '">' + esc(q.title || q.book_id) + '</a>' +
             ' <span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span>' +
             '<div class="mk-faint">' + who + ' · ' + esc(when(q.updated_at)) + '</div>' +
-            (q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') + '</li>';
+            (q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') + '</div></li>';
         }).join('') + '</ul>' : '<p class="mk-faint">還沒有交易。</p>');
+      box.querySelectorAll('.mk-cover').forEach(function (a, i) {
+        var q = rows[i];
+        a.appendChild(window.BookCover({ id: q.book_id, title: q.title || q.book_id, isbn: q.isbn, cover: q.cover }));
+      });
     }, function (err) { handle(err, box); });
   }
 

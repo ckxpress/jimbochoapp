@@ -545,6 +545,11 @@
     };
   };
 
+  /** One book's cover, for site/market.js, from the API's row of the book. */
+  window.BookCover = function (row) {
+    return coverEl(mapSqlRow(row));
+  };
+
   function readRoute() {
     // A book's or a reader's page has no filters of its own. Keep the ones
     // in use, so that 返回搜尋結果 leads back to them.
