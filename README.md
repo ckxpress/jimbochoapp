@@ -24,7 +24,8 @@ Anyone can:
 Members can also:
 
 - **Keep a bookshelf** (我的書架) and share it on a public page, `/@<username>`.
-- **Add books by photo**: of a row of spines, a front cover, or a barcode.
+- **Add books by photo**: of a row of spines, a front cover, or a barcode. An
+  English book the catalogue lacks is filled in from Open Library to be checked.
 - **List a copy** at a price or for free, and mark books they want.
 - **Buy a copy**, paying by FPS. The seller sends it by SF Express to the
   buyer's pickup point (順豐自提點). Delivery is within Hong Kong only.

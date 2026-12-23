@@ -3780,6 +3780,8 @@
     books: [],     // for a shelf: { read, rows, pick, sure, on, state }
     read: null,    // for one book: what was read off it
     rows: [],      // and the books it may be
+    outside: [],   // or, when the catalogue has none, what Open Library has
+    given: null,   // the one of those the form is filled in from
     prepared: null,
     strips: [],
     current: -1,
@@ -3866,7 +3868,7 @@
       (scan.view === 'lost' && canAdd ? newBookHtml(read) : '') +
       '<div id="scan-options">' + optionsHtml(scan.rows) + '</div>' +
       (scan.view === 'which' && canAdd
-        ? '<p><a class="btn" href="' + escapeAttr(addHref(read)) + '">都不是，加入這本新書</a></p>' : '') +
+        ? '<p><a class="btn" id="scan-none" href="' + escapeAttr(addHref(read)) + '">都不是，加入這本新書</a></p>' : '') +
       '<label class="scan-field" for="scan-title">' +
       (scan.view === 'which' ? '或者輸入書名或 ISBN 再找' : canAdd ? '照片讀錯了？輸入書名或 ISBN 再找' : '輸入書名或 ISBN') +
       '<input id="scan-title" type="search" autocomplete="off" spellcheck="false"></label>' +
@@ -3894,13 +3896,27 @@
   /** The offer to add a book the catalogue lacks: bindWhich puts the form in. */
   function newBookHtml(read) {
     return Shelf.signedIn()
-      ? '<p class="scan-lead">核對以下資料，就可以把它加入目錄。</p><div id="scan-new"></div>'
+      ? (scan.outside.length > 1 || (scan.outside.length && !scan.given)
+        ? '<p class="scan-lead">Open Library 有以下版本。選出你手上的一本，下面的資料會自動填好。</p>' +
+          '<ul class="scan-cands" id="scan-outside">' + scan.outside.map(function (book, i) {
+            return '<li><button type="button" class="scan-cand" data-outside="' + i + '" aria-pressed="' + (book === scan.given) + '">' +
+              outsideHtml(book) + '</button></li>';
+          }).join('') + '</ul>'
+        : '') +
+        (scan.given ? '' : '<p class="scan-lead" id="scan-check">核對以下資料，就可以把它加入目錄。</p>') + '<div id="scan-new"></div>'
       : '<p><a class="btn primary" href="' + escapeAttr(addHref(read)) + '">登入並加入這本書</a></p>';
   }
 
   /** What a photo said, under the names of the fields in Market.addForm. */
   function givenBy(read) {
     return { title: read.title, subtitle: read.subtitle, authors: read.author, publisher: read.publisher, isbn: read.isbn };
+  }
+
+  function outsideHtml(book) {
+    return '<span class="scan-cand-title">' + escapeHtml(book.title) +
+      (book.subtitle ? ' <small>' + escapeHtml(book.subtitle) + '</small>' : '') + '</span>' +
+      '<span class="scan-cand-meta">' +
+      escapeHtml([book.authors, book.publisher, book.year, book.isbn].filter(Boolean).join(' · ')) + '</span>';
   }
 
   /** 新增一本書, with what the photo said filled in. */
@@ -3917,7 +3933,28 @@
       try { sessionStorage.setItem('market.after', '#/scan'); } catch (e) { /* private mode */ }
     });
     var fresh = document.getElementById('scan-new');
-    if (fresh) Market.addForm(fresh, givenBy(scan.read), openFound);
+    if (fresh) Market.addForm(fresh, scan.given || givenBy(scan.read), openFound);
+    var outside = document.getElementById('scan-outside');
+    if (outside) outside.addEventListener('click', function (e) {
+      var at = e.target.closest('[data-outside]');
+      if (!at) return;
+      scan.given = scan.outside[Number(at.getAttribute('data-outside'))];
+      outside.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === at)); });
+      var check = document.getElementById('scan-check');
+      if (check) check.remove(); // the form says so itself now
+      Market.addForm(fresh, scan.given, openFound);
+    });
+    var none = document.getElementById('scan-none');
+    if (none && Shelf.signedIn()) none.addEventListener('click', function (e) {
+      e.preventDefault();
+      var job = scan.job;
+      scan.view = 'busy';
+      scan.busy = '正在查找這本書的資料…';
+      redrawScan();
+      lookOutside(scan.read).then(function (books) {
+        if (job === scan.job) showNew(scan.read, books);
+      });
+    });
     var box = document.getElementById('scan-title');
     var token = 0;
     var timer = null;
@@ -3925,9 +3962,18 @@
       clearTimeout(timer);
       timer = setTimeout(function () {
         var mine = ++token;
+        var isbn = window.Ean13.isbnFrom(box.value);
         findTyped(box.value).then(function (rows) {
+          // An English book typed by its number is as good as its barcode.
+          return rows.length || !isbn ? rows : lookOutside({ isbn: isbn }).then(function (books) {
+            if (mine !== token || !books.length || !document.body.contains(box)) return rows;
+            scan.note = '';
+            showNew({ title: '', isbn: isbn }, books);
+            return rows;
+          });
+        }).then(function (rows) {
           var host = document.getElementById('scan-options');
-          if (mine !== token || !host) return;
+          if (mine !== token || !host || !document.body.contains(box)) return;
           host.innerHTML = optionsHtml(rows) || (box.value.trim() ? '<p class="scan-hint">找不到，再試別的字。</p>' : '');
         }, function (err) {
           var host = document.getElementById('scan-options');
@@ -3967,12 +4013,14 @@
     host.onclick = function (e) {
       if (e.target.id === 'scan-add') addFound();
       if (e.target.id === 'scan-missed') cutByHand();
+      if (e.target.hasAttribute('data-save')) addOutside(scan.books[Number(e.target.getAttribute('data-save'))]);
     };
     host.onchange = function (e) {
       var at = e.target.closest('[data-found]');
       if (!at) return;
       var book = scan.books[Number(at.getAttribute('data-found'))];
       if (e.target.type === 'checkbox') book.on = e.target.checked;
+      else if (e.target.hasAttribute('data-edition')) book.edition = Number(e.target.value);
       else if (e.target.tagName === 'SELECT') { book.pick = Number(e.target.value); book.on = true; }
       else return lookAgain(book, e.target.value);
       renderFound();
@@ -3982,6 +4030,23 @@
   function foundHtml(book, i) {
     var row = book.rows[book.pick];
     var read = book.read;
+    if (book.state !== 'looking' && !row && book.outside && book.outside.length) {
+      var known = book.outside[book.edition || 0];
+      return '<li class="scan-book is-missing" data-found="' + i + '"><div>' + outsideHtml(known) +
+        (read.title && (book.typed || read.title) !== known.title ? '<span class="scan-cand-meta">照片讀到：' + escapeHtml(book.typed || read.title) + '</span>' : '') +
+        '<span class="scan-cand-meta">' + (book.state === 'unsaved' ? '未能加入目錄，請再試一次。' : '目錄還沒有這本書。以上資料來自 Open Library，核對後可加入目錄。') + '</span>' +
+        (book.outside.length > 1
+          ? '<select aria-label="版本" data-edition>' + book.outside.map(function (b, n) {
+              return '<option value="' + n + '"' + (n === (book.edition || 0) ? ' selected' : '') + '>' +
+                escapeHtml([b.title, b.publisher, b.year, b.isbn].filter(Boolean).join(' · ')) + '</option>';
+            }).join('') + '</select>'
+          : '') +
+        '<button class="btn small scan-save" type="button" data-save="' + i + '"' + (book.state === 'saving' ? ' disabled' : '') + '>' +
+        (book.state === 'saving' ? '加入中…' : '加入目錄') + '</button>' +
+        '<span class="scan-cand-meta scan-other">不是這本？改一改書名或輸入 ISBN 再找</span>' +
+        '<input type="search" enterkeyhint="search" aria-label="書名" value="' + escapeAttr(book.typed || read.title || known.title) + '">' +
+        '</div></li>';
+    }
     if (book.state === 'looking' || !row) {
       return '<li class="scan-book is-missing" data-found="' + i + '"><div>' +
         '<span class="scan-cand-title">' + escapeHtml(read.title || read.isbn) + '</span>' +
@@ -4036,6 +4101,19 @@
     });
   }
 
+  /** Saves a book off the shelf that Open Library knows, and ticks it. */
+  function addOutside(book) {
+    var given = book.outside[book.edition || 0];
+    book.state = 'saving';
+    renderFound();
+    Market.addBook(given).then(function (row) {
+      book.rows = [mapSqlRow(row)];
+      book.pick = 0;
+      book.on = book.sure = true;
+      book.state = '';
+    }, function () { book.state = 'unsaved'; }).then(renderFound);
+  }
+
   function lookAgain(book, text) {
     if (!text.trim()) return;
     book.typed = text;
@@ -4045,6 +4123,11 @@
       book.rows = rows;
       book.pick = 0;
       book.on = book.sure = false;
+      if (rows.length) return [];
+      return lookOutside(window.Ean13.isbnFrom(text) ? { isbn: text } : { title: text });
+    }).then(function (books) {
+      book.outside = books;
+      book.edition = 0;
       book.state = '';
     }, function () { book.state = 'failed'; }).then(renderFound);
   }
@@ -4503,7 +4586,7 @@
     var current = function () { return job === scan.job; };
     Object.assign(scan, {
       view: 'busy', busy: '正在處理照片…', note: '', signIn: false, thumb: '', photo: null, prepared: null,
-      books: [], strips: [], read: null, rows: [], saved: false, saving: false,
+      books: [], strips: [], read: null, rows: [], outside: [], given: null, saved: false, saving: false,
     });
     window.Nav.go('/#/scan');
 
@@ -4568,8 +4651,9 @@
       return identify(reads[0]).then(function (match) {
         if (!current()) return;
         if (match.sure) return openFound(match.rows[0]);
+        if (!match.rows.length) return showNew(reads[0], match.outside);
         scan.rows = match.rows;
-        scan.view = match.rows.length ? 'which' : 'lost';
+        scan.view = 'which';
         redrawScan();
       });
     }
@@ -4587,6 +4671,7 @@
       if (!book || !current()) return;
       return identify(book.read).then(function (match) {
         book.rows = match.rows;
+        book.outside = match.outside;
         book.sure = book.on = match.sure;
         book.state = '';
       }, function () { book.state = 'failed'; }).then(function () {
@@ -4630,12 +4715,48 @@
       return isbn ? lookupIsbn(isbn) : null;
     }).then(function (row) {
       if (row) return { sure: true, rows: [row] };
+      return isbn ? lookOutside({ isbn: isbn }) : [];
+    }).then(function (known) {
+      if (!Array.isArray(known)) return known;
+      // Its own number found it: the catalogue has at best another edition.
+      if (known.length) return { sure: false, rows: [], outside: known };
       if (!read.title) return { sure: false, rows: [] };
       var found = source.lookup
         ? (function (expr) { return expr ? source.lookup(expr, 40) : []; })(window.bookExpression(read))
         : localScan(read.title, 40);
-      return Promise.resolve(found).then(function (rows) { return window.matchBook(rows, read); });
+      return Promise.resolve(found).then(function (rows) {
+        var match = window.matchBook(rows, read);
+        if (match.rows.length || isbn) return match;
+        return lookOutside(read).then(function (books) { match.outside = books; return match; });
+      });
+    }).then(function (match) {
+      match.outside = match.outside || [];
+      return match;
     });
+  }
+
+  /**
+   * What Open Library has of an English book the catalogue lacks: the one with
+   * its ISBN, or else the editions under its title. Empty for other books,
+   * and for a reader who is not signed in.
+   */
+  function lookOutside(read) {
+    if (!Shelf.remote() || !Shelf.signedIn()) return Promise.resolve([]);
+    var isbn = window.Ean13.isbnFrom(read.isbn);
+    if (isbn) return window.Ean13.isEnglish(isbn) ? Market.lookup({ isbn: isbn }) : Promise.resolve([]);
+    if (hasCjk(read.title) || window.normalizeForRun(read.title).length < 4) return Promise.resolve([]);
+    return Market.lookup({ title: read.title, author: hasCjk(read.author) ? '' : read.author, publisher: read.publisher });
+  }
+
+  /** The form for a book the catalogue lacks. An ISBN fills it in; editions
+      found by title alone wait for the reader to say which one it is. */
+  function showNew(read, books) {
+    scan.read = read;
+    scan.rows = [];
+    scan.outside = books;
+    scan.given = books.length === 1 && read.isbn ? books[0] : null;
+    scan.view = 'lost';
+    redrawScan();
   }
 
   /** What a reader typed: an ISBN, or a few characters of the title. */
@@ -5055,7 +5176,7 @@
         '使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：' +
         a('https://data.gov.tw/license', 'https://data.gov.tw/license') + '</li>' +
       '<li>國家圖書館館藏書目資訊，及全國圖書書目資訊網（NBINet）圖書聯合目錄。</li>' +
-      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄，' +
+      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄及英文書資料，' +
         a('https://openlibrary.org/developers/licensing', '授權說明') + '。</li>' +
       '<li>' + a('https://3ook.com/', '3ook.com') + '、' +
         a('https://kubrick.com.hk/kubrick-publication.html', 'Kubrick') + ' 及' +

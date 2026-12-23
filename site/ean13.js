@@ -50,6 +50,13 @@
     return '';
   }
 
+  /** Whether an ISBN-13 was issued for an English-speaking country: 978-0, 978-1
+      and 979-8. These are looked up at Open Library when the catalogue lacks
+      them. */
+  function isEnglish(isbn) {
+    return /^(978[01]|9798)\d+$/.test(isbn || '');
+  }
+
   /**
    * @param image {{ gray: Uint8Array, width: number, height: number }}
    * @returns {string[]} the ISBNs seen, most often seen first
@@ -203,7 +210,7 @@
     return best;
   }
 
-  var api = { readIsbnBarcodes: readIsbnBarcodes, checkDigitOk: checkDigitOk, isbnFrom: isbnFrom };
+  var api = { readIsbnBarcodes: readIsbnBarcodes, checkDigitOk: checkDigitOk, isbnFrom: isbnFrom, isEnglish: isEnglish };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.Ean13 = api;
 })(typeof window !== 'undefined' ? window : null);

@@ -18,6 +18,9 @@
 #   secrets   AIRWALLEX_CLIENT_ID, AIRWALLEX_API_KEY, AIRWALLEX_WEBHOOK_SECRET
 #                                    FPS payments; off until the first two are set.
 #                                    Copied into the Worker's own secrets on deploy.
+#             OPENLIBRARY_CONTACT    the email address Open Library can reach us at
+#                                    (lookup.js). Lookups work without it, slower.
+#                                    Copied to the Worker the same way.
 #
 # Without the token the tests still run and the deploy step says it skipped.
 name: Deploy API Worker
@@ -38,6 +41,7 @@ on:
       - 'site/tokenize.js'
       - 'site/derive.js'
       - 'site/entities.js'
+      - 'site/ean13.js'
       - 'tools/lib/normalize.js'
       - '.github/workflows/worker.yml'
   pull_request:
@@ -51,6 +55,7 @@ on:
       - 'site/tokenize.js'
       - 'site/derive.js'
       - 'site/entities.js'
+      - 'site/ean13.js'
       - 'tools/lib/normalize.js'
       - '.github/workflows/worker.yml'
 
@@ -89,6 +94,7 @@ jobs:
           AIRWALLEX_CLIENT_ID: ${{ secrets.AIRWALLEX_CLIENT_ID }}
           AIRWALLEX_API_KEY: ${{ secrets.AIRWALLEX_API_KEY }}
           AIRWALLEX_WEBHOOK_SECRET: ${{ secrets.AIRWALLEX_WEBHOOK_SECRET }}
+          OPENLIBRARY_CONTACT: ${{ secrets.OPENLIBRARY_CONTACT }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "> Skipped: no \`CLOUDFLARE_API_TOKEN\` secret, so nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
@@ -114,6 +120,10 @@ jobs:
             node -e 'const e=process.env;process.stdout.write(JSON.stringify({AIRWALLEX_CLIENT_ID:e.AIRWALLEX_CLIENT_ID,AIRWALLEX_API_KEY:e.AIRWALLEX_API_KEY,AIRWALLEX_WEBHOOK_SECRET:e.AIRWALLEX_WEBHOOK_SECRET||""}))' \
               | npx -y wrangler@4 secret bulk > /dev/null
             echo "Airwallex secrets updated" >> /tmp/deploy.txt
+          fi
+          if [ -n "$OPENLIBRARY_CONTACT" ]; then
+            node -e 'process.stdout.write(JSON.stringify({OPENLIBRARY_CONTACT:process.env.OPENLIBRARY_CONTACT}))' \
+              | npx -y wrangler@4 secret bulk > /dev/null
           fi
           {
             echo "### Worker deployed"

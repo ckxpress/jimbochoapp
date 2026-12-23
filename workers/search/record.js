@@ -103,6 +103,8 @@ export function buildCommunityRecord(input) {
     isbns,
     language,
   };
+  // The Open Library edition its details came from, when they did (lookup.js).
+  if (/^OL\d+M$/.test(input.openlibrary || '')) rec.openlibrary = input.openlibrary;
   rec.description = N.buildDescription(rec);
   rec.copyright = N.buildCopyright(rec);
   return rec;

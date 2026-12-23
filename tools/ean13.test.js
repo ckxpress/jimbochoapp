@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const { readIsbnBarcodes, checkDigitOk, isbnFrom } = require('../site/ean13.js');
+const { readIsbnBarcodes, checkDigitOk, isbnFrom, isEnglish } = require('../site/ean13.js');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -69,6 +69,7 @@ const seen = (o, code) => readIsbnBarcodes(photo(code || CODE, o)).join();
 check('check digits', checkDigitOk(CODE) && !checkDigitOk('9789620701239') && !checkDigitOk('978962070123'));
 check('an ISBN as printed', isbnFrom('ISBN 978-962-07-0123-8') === CODE && isbnFrom('0-306-40615-2') === '9780306406157');
 check('a misread one is refused', isbnFrom('978-962-07-0123-9') === '' && isbnFrom('0-306-40615-3') === '' && isbnFrom('') === '');
+check('which ISBNs are English', isEnglish('9780143127741') && isEnglish('9781985680000') && isEnglish('9798215925676') && !isEnglish(CODE) && !isEnglish('9791032305690') && !isEnglish(''));
 check('a level barcode', seen({}) === CODE, seen({}));
 check('upside down', seen({ angle: 180 }) === CODE);
 check('on its side', seen({ angle: 90 }) === CODE);

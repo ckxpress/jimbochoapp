@@ -214,6 +214,24 @@ CREATE TABLE IF NOT EXISTS photo_reads (
   PRIMARY KEY (uid, day)
 );
 
+-- What Open Library said about a book the catalogue lacks (/api/lookup), kept
+-- for a month so that it is asked once. '[]' is a book it lacks too. A copy:
+-- a member's checked version goes into `books` like any other they add.
+CREATE TABLE IF NOT EXISTS outside_books (
+  key TEXT PRIMARY KEY,      -- 'isbn:9780143127741' or 'title:…|author|publisher'
+  answer TEXT NOT NULL,      -- JSON
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_outside_books_at ON outside_books(at);
+
+-- Questions each member had put to Open Library today (UTC).
+CREATE TABLE IF NOT EXISTS outside_lookups (
+  uid TEXT NOT NULL,
+  day TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (uid, day)
+);
+
 -- The number in /isbn/na<n>, for a book its ISBN cannot name. Handed out by
 -- book-numbers.sql and by addBook(), once, and never reused: people share and
 -- bookmark these addresses, and the rowids in `books` change on a re-import.
