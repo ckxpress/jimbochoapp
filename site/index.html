@@ -216,7 +216,7 @@
 
         <!-- The same few controls at every width, so there is no menu. -->
         <div class="topbar-actions">
-          <a class="scan-link" href="#/scan" title="拍照加書" aria-label="拍照加書">
+          <a class="scan-link" href="#/scan" title="拍照找書" aria-label="拍照找書">
             <svg viewBox="2 2.5 20 20" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></svg>
           </a>
           <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
@@ -335,11 +335,12 @@
 
     <script src="tokenize.js"></script>
     <script src="scope-path.js"></script>
-    <!-- Photographing a shelf: segmentation, matching, and the browser glue
-         that joins them. Separate files because the first two are pure and
-         tested in Node (tools/spine-split.test.js, tools/scan-match.test.js)
-         and the third is the only part that needs a canvas. -->
+    <!-- Photographing books: segmentation, barcodes, matching, and the browser
+         glue that joins them. Separate files because all but the last are pure
+         and tested in Node (npm run test:scan), and the last is the only part
+         that needs a canvas. -->
     <script src="spine-split.js"></script>
+    <script src="ean13.js"></script>
     <script src="scan-match.js"></script>
     <script src="shelf-scan.js"></script>
     <script src="derive.js"></script>

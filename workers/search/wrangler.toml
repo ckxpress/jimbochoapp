@@ -27,3 +27,8 @@ preview_urls = false
 binding = "DB"
 database_name = "jimbocho-search"
 database_id = "fdc5039d-aa28-4b84-804b-82d117a171f9"
+
+# Workers AI, which reads the photos sent to /api/recognize (recognize.js).
+# Billed to this account by use, after 10,000 free neurons a day.
+[ai]
+binding = "AI"

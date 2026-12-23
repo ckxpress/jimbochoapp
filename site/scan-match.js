@@ -208,6 +208,145 @@ function rankCandidates(rows, text) {
   return scored;
 }
 
+/* ---------------- a book read by the vision model ---------------- */
+
+/**
+ * The query for a book whose title and author were read whole.
+ *
+ * The author goes in too: a two-character title is one bigram, shared by
+ * hundreds of records, and the author is what brings the right one up.
+ */
+function bookExpression(read) {
+  var title = String(read.title || '');
+  // Titles get the first call on the clause budget, authors what is left.
+  var parts = [scanExpression(title, { maxClauses: 8 }), scanExpression(read.author || '', { maxClauses: 4 })];
+  return parts.filter(Boolean).join(' OR ');
+}
+
+/**
+ * Which record is the book that was read, and whether that is certain.
+ *
+ * rankCandidates above is for a strip read badly, where any run in common is
+ * news. Here the text is mostly right, so what matters is the opposite: not
+ * taking 活著的意義 for 活著, or one edition for another. `sure` means a
+ * reader can be sent straight to the book; anything else is shown as a
+ * choice.
+ *
+ * @param rows candidate records, as the API or the browser names the columns
+ * @param read { title, subtitle, author, publisher, volume }
+ * @returns {{ sure: boolean, rows: object[] }} the likely ones, best first
+ */
+function matchBook(rows, read) {
+  var wanted = [fold(read.title), fold((read.title || '') + (read.subtitle || ''))];
+  var author = fold(read.author);
+  var publisher = publisherName(read.publisher);
+  var volume = volumeOf(read.volume);
+  if (!wanted[0]) return { sure: false, rows: [] };
+
+  var byBook = {};
+  var scored = [];
+  (rows || []).forEach(function (row, order) {
+    var titles = [
+      fold(row.title), fold((row.title || '') + (row.subtitle || '')),
+      fold(row.parallel_title || row.parallelTitle),
+    ];
+    var alike = 0;
+    wanted.forEach(function (w) {
+      titles.forEach(function (t) { alike = Math.max(alike, likeness(w, t)); });
+    });
+    if (volume) {
+      // The volume may be part of the title in the catalogue: 射鵰英雄傳（二）.
+      titles.forEach(function (t) { alike = Math.max(alike, likeness(wanted[0] + volume, t)); });
+    }
+    if (alike < 0.5) return;
+
+    var theirAuthors = fold([].concat(row.authors || []).join(' '));
+    var theirPublisher = publisherName(row.publisher);
+    var wrote = !!author && !!theirAuthors && sharesName(author, theirAuthors);
+    var published = !!publisher && !!theirPublisher && sharesName(publisher, theirPublisher);
+    // A title only partly alike, by somebody else, is another book.
+    if (alike < 0.85 && author && theirAuthors && !wrote) return;
+    var inVolume = !volume || titles.some(function (t) { return volumeIn(t, wanted[0]) === volume; });
+
+    var hit = {
+      row: row,
+      order: order,
+      alike: alike,
+      wrote: wrote,
+      published: published,
+      contradicted: !!author && !!theirAuthors && !wrote,
+      inVolume: inVolume,
+      score: alike + (wrote ? 0.3 : 0) + (published ? 0.15 : 0) + (volume && inVolume ? 0.2 : 0),
+    };
+    // Several sources catalogue the same book; the reader sees it once.
+    var key = row.path || row.isbn || row.id;
+    if (byBook[key]) {
+      if (byBook[key].score < hit.score) Object.assign(byBook[key], hit, { order: byBook[key].order });
+      return;
+    }
+    byBook[key] = hit;
+    scored.push(hit);
+  });
+
+  scored.sort(function (a, b) { return b.score - a.score || a.order - b.order; });
+  // With the title itself found, those merely like it are noise.
+  if (scored.some(function (hit) { return hit.alike >= 0.85; })) {
+    scored = scored.filter(function (hit) { return hit.alike >= 0.7; });
+  }
+  var best = scored[0];
+  var next = scored[1];
+  var sure = !!best && best.alike >= 0.85 && !best.contradicted && best.inVolume &&
+    (wanted[0].length >= 5 || best.wrote || best.published) &&
+    (!next || best.score - next.score >= 0.1);
+  return { sure: sure, rows: scored.slice(0, 8).map(function (hit) { return hit.row; }) };
+}
+
+/* Characters a cover and a catalogue often write differently. Folded only to
+   compare: the index is searched for what was read. */
+var VARIANTS = {
+  '台': '臺', '着': '著', '裡': '裏', '峰': '峯', '群': '羣', '衛': '衞', '說': '説', '為': '爲',
+  '床': '牀', '線': '綫', '痴': '癡', '秘': '祕', '啟': '啓', '真': '眞', '強': '强', '麵': '麪',
+};
+
+function fold(text) {
+  return normalizeForRun(text).replace(/[^a-z0-9]/g, function (ch) { return VARIANTS[ch] || ch; });
+}
+
+/** 1 for the same text, less for each character only one of them has. */
+function likeness(a, b) {
+  if (!a || !b) return 0;
+  return (2 * longestSharedRun(a, b)) / (a.length + b.length);
+}
+
+function sharesName(a, b) {
+  var run = longestSharedRun(a, b);
+  var shorter = Math.min(a.length, b.length);
+  return run >= Math.min(shorter, /[a-z]/.test(a) ? 5 : 2);
+}
+
+/** A publisher without the words they all share: 三聯書店（香港）有限公司 is 三聯. */
+function publisherName(text) {
+  return fold(String(text || '').replace(
+    /出版社|出版|有限公司|股份|公司|集團|文化|事業|圖書|書店|書局|香港|臺灣|台灣|press|publishing|publishers?|books?|limited|ltd/gi, ' '));
+}
+
+var CHINESE_NUMBERS = '零一二三四五六七八九十';
+
+/** 第二冊, 二, Vol. 2 and 2 are one volume; so are 上 and 上冊. */
+function volumeOf(text) {
+  var s = String(text || '').toLowerCase().replace(/vol(ume)?|第|冊|册|卷|集|部|輯|[\s.（）()]/g, '');
+  var tens = /^([二三四五六七八九]?)十([一二三四五六七八九]?)$/.exec(s);
+  if (tens) return String((tens[1] ? CHINESE_NUMBERS.indexOf(tens[1]) : 1) * 10 + (tens[2] ? CHINESE_NUMBERS.indexOf(tens[2]) : 0));
+  if (s.length === 1 && CHINESE_NUMBERS.indexOf(s) > 0) return String(CHINESE_NUMBERS.indexOf(s));
+  return /^\d+$/.test(s) ? String(Number(s)) : s;
+}
+
+/** The volume in a catalogue title: what follows the title proper. */
+function volumeIn(title, name) {
+  var at = title.indexOf(name);
+  return at === -1 ? '' : volumeOf(title.slice(at + name.length));
+}
+
 /* ---------------- the pieces ---------------- */
 
 /**
@@ -302,6 +441,8 @@ if (typeof module !== 'undefined' && module.exports) {
     scanQueries: scanQueries,
     scanExpression: scanExpression,
     rankCandidates: rankCandidates,
+    bookExpression: bookExpression,
+    matchBook: matchBook,
     longestSharedRun: longestSharedRun,
     normalizeForRun: normalizeForRun,
   };
@@ -312,5 +453,7 @@ if (typeof window !== 'undefined') {
   window.scanQueries = scanQueries;
   window.scanExpression = scanExpression;
   window.rankCandidates = rankCandidates;
+  window.bookExpression = bookExpression;
+  window.matchBook = matchBook;
   window.normalizeForRun = normalizeForRun;
 }

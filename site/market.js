@@ -1164,7 +1164,7 @@
   }
 
   function renderAdd(box) {
-    if (!signedIn()) { sessionStorage.setItem('market.after', '#/add'); location.hash = '#/signin'; return; }
+    if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
     box.innerHTML = '<a class="backlink" href="#/me">← 我的帳戶</a><h1>新增一本書</h1>' +
       '<p>目錄找不到你手上的書？在這裏加入，所有人立即可以搜尋到。請先用書名或 ISBN 搜尋一次，避免重複。</p>' +
       '<form class="mk-form" id="mk-add">' +
@@ -1180,6 +1180,10 @@
       '<label><span>備註</span><textarea name="notes" rows="2" maxlength="2000"></textarea></label>' +
       '<button class="btn primary" type="submit">加入目錄</button></form><div id="mk-add-result"></div>';
     var form = box.querySelector('#mk-add');
+    // #/add?title=…&isbn=…: what a photo said, when the catalogue lacks it.
+    new URLSearchParams(location.hash.split('?')[1] || '').forEach(function (value, key) {
+      if (['title', 'subtitle', 'authors', 'publisher', 'isbn'].indexOf(key) !== -1) form[key].value = value;
+    });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var body = {};
@@ -1426,7 +1430,13 @@
     return call('DELETE', '/api/me/shelf/' + encodeURIComponent(id));
   }
 
+  /** The books a vision model reads in a photo: workers/search/recognize.js. */
+  function recognize(kind, jpeg) {
+    return call('POST', '/api/recognize', { kind: kind, image: jpeg });
+  }
+
   window.Market = {
+    recognize: recognize,
     init: init,
     account: function () { return ENABLED ? account() : null; },
     enabled: function () { return ENABLED; },
