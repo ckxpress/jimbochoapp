@@ -1441,7 +1441,7 @@ a.tag-link:focus-visible {
   padding: 40px 0;
 }
 
-/* ---------- under a book on a shelf: 上架出售, or a shared price ---------- */
+/* ---------- under a book on a shelf: 放售, or a shared price ---------- */
 .price-tag {
   display: flex;
   align-items: baseline;

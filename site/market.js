@@ -413,7 +413,7 @@
     var invited = !!localStorage.getItem(INVITE);
     box.innerHTML =
       '<h1>' + (invited ? '你獲邀加入義守書店' : '登入') + '</h1>' +
-      '<p>輸入電郵地址，我們會寄一條登入連結給你，不用密碼。登入後可以上架你手上的書、索取別人的書。</p>' +
+      '<p>輸入電郵地址，我們會寄一條登入連結給你，不用密碼。登入後可以放售你手上的書、索取別人的書。</p>' +
       (invited ? '' : '<p class="mk-faint">義守書店目前只限受邀加入：新書友請先打開朋友給你的邀請連結。已加入的書友直接登入即可。</p>') +
       '<form class="mk-form" id="mk-signin">' +
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
@@ -608,7 +608,7 @@
           '<h2 class="section-title">書架</h2>' +
           '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
           ' 在個人主頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
-          '<p class="mk-faint">其他人會看到你有甚麼書。關閉後，你上架的書仍會顯示。</p>' +
+          '<p class="mk-faint">其他人會看到你有甚麼書。關閉後，你放售的書仍會顯示。</p>' +
           '<h2 class="section-title">外觀</h2>' +
           '<div class="mk-theme" id="mk-theme" role="radiogroup" aria-label="外觀">' +
           [['', '跟隨裝置'], ['light', '淺色'], ['dark', '深色']].map(function (t) {
@@ -617,12 +617,12 @@
           }).join('') + '</div>' +
           '<p class="mk-faint">只適用於這部裝置。</p>' +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
-          '<h2 class="section-title">我上架的書（' + copies.length + '）</h2>' +
+          '<h2 class="section-title">我放售的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
-            : '<p class="mk-faint">還沒有。打開任何一本書的頁面，按「我有這本，上架」。</p>') +
+            : '<p class="mk-faint">還沒有。打開任何一本書的頁面，按「我有這本，放售」。</p>') +
           '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
           (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
-            : '<p class="mk-faint">在書的頁面按「想要這本」，有人上架時這裏會顯示。</p>') +
+            : '<p class="mk-faint">在書的頁面按「想要這本」，有人放售時這裏會顯示。</p>') +
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
@@ -681,7 +681,7 @@
         });
         box.querySelectorAll('[data-withdraw]').forEach(function (b) {
           b.addEventListener('click', function () {
-            if (!confirm('下架這本書？')) return;
+            if (!confirm('停止放售這本書？')) return;
             call('DELETE', '/api/copies/' + encodeURIComponent(b.dataset.withdraw)).then(function () {
               renderMe(box);
             }, function (err) { handle(err, box); });
@@ -822,13 +822,13 @@
     var status = c.status === 'reserved' ? '<span class="mk-tag">已有人落單</span>' : c.status === 'hidden' ? '<span class="mk-tag">已被隱藏</span>' : '';
     return '<li>' + bookLink(c.book_id, c.title) + ' ' + status +
       '<div class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</div>' +
-      (c.status === 'available' ? '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">下架</button>' : '') +
+      (c.status === 'available' ? '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') +
       '</li>';
   }
 
   function wantRow(w) {
     return '<li>' + bookLink(w.book_id, w.title) +
-      (w.available ? ' <span class="mk-tag mk-good">' + w.available + ' 本上架中</span>' : '') +
+      (w.available ? ' <span class="mk-tag mk-good">' + w.available + ' 本放售中</span>' : '') +
       '<div class="mk-faint">' + (w.max_price !== null && w.max_price !== undefined ? '預算 ' + esc(price(w.max_price)) : '不限預算') + '</div>' +
       '<button class="linkish" type="button" data-unwant="' + esc(w.book_id) + '">移除</button></li>';
   }
@@ -842,7 +842,7 @@
         var kind = target.split(':')[0];
         var id = target.slice(kind.length + 1);
         var label = r.action === 'book.add' ? '新增書目：' + (after.title || id)
-          : r.action === 'copy.add' ? '上架：' + (after.book_id || '')
+          : r.action === 'copy.add' ? '放售：' + (after.book_id || '')
           : r.action === 'user.avatar' ? (after.avatar ? '更換頭像' : '移除頭像')
           : r.action === 'user.username' ? '更改用戶名：@' + (after.username || '') : '更新資料';
         var hideKind = kind === 'book' ? 'book' : kind === 'copy' ? 'copy' : '';
@@ -1037,7 +1037,7 @@
       box.querySelectorAll('[data-act]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (b.dataset.act === 'pay') { payNow(box, id, b); return; }
-          if (b.dataset.act === 'gone' && !confirm('確定這本書已沒有了？訂單會取消，書會從架上移除' +
+          if (b.dataset.act === 'gone' && !confirm('確定這本書已沒有了？訂單會取消，書會停止放售' +
             (paid ? '，已付的款項會退回買家' : '') + '。')) return;
           b.disabled = true;
           call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function () {
@@ -1128,7 +1128,7 @@
         (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
         '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
         (u.bio ? '<p>' + esc(u.bio) + '</p>' : '') +
-        (d.copies.length ? '<h2 class="section-title">上架中的書（' + d.copies.length + '）</h2><ul class="mk-list">' + d.copies.map(function (c) {
+        (d.copies.length ? '<h2 class="section-title">放售中的書（' + d.copies.length + '）</h2><ul class="mk-list">' + d.copies.map(function (c) {
           return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
             esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
         }).join('') + '</ul>' : '') +
@@ -1197,7 +1197,7 @@
         if (d.duplicate) {
           sessionStorage.setItem('market.listAfterAdd', d.book.id);
           out.innerHTML = '<p>目錄已有這本書：' + bookLink(d.book.id, d.book.title_display || d.book.title) +
-            '。打開它的頁面就可以上架。</p>';
+            '。打開它的頁面就可以放售。</p>';
           btn.disabled = false;
         } else {
           // Adding a book only catalogues it; nobody can buy it until a copy
@@ -1240,10 +1240,10 @@
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
             (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '" data-price="' + esc(c.price === null || c.price === undefined ? '' : c.price) + '">' +
               (c.price === null || c.price === undefined ? '我想要' : Number(c.price) === 0 ? '免費索取' : '購買 ' + esc(price(c.price))) + '</button>' : '') +
-            (own ? '<span class="mk-faint">（你上架的）</span>' : '') + '</li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人上架這本書。你手上有的話，按「我有這本，上架」並填上價錢，其他書友就可以向你購買或索取。</p>') +
+            (own ? '<span class="mk-faint">（你放售的）</span>' : '') + '</li>';
+        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，按「我有這本，放售」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
-        '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，上架</button>' +
+        '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
         '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div><div id="mk-form-host"></div>';
 
       host.querySelectorAll('[data-ask]').forEach(function (b) {
@@ -1270,7 +1270,7 @@
         var draft = takeDraft(ids);
         if (draft) {
           var draftHost = host.querySelector('#mk-form-host');
-          draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「上架」，其他書友才會看到這本書。</p>');
+          draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「放售」，其他書友才會看到這本書。</p>');
           listForm(draftHost, id, draft);
           host.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
@@ -1331,7 +1331,7 @@
         '<div class="mk-payee" id="mk-payee" hidden><label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名"></label>' +
         '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。書款會以 FPS 轉到你的手機號碼' + (me.phone ? ' ' + esc(me.phone) : '') + '。</p></div>' +
         '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書寄到那裏。</p>' +
-        '<button class="btn primary" type="submit">上架</button></form>';
+        '<button class="btn primary" type="submit">放售</button></form>';
       var form = host.querySelector('#mk-copy');
       ['price', 'condition', 'note', 'payout_name'].forEach(function (k) {
         if (draft && draft[k] !== null && draft[k] !== undefined) form[k].value = draft[k];
@@ -1360,7 +1360,7 @@
         ready.then(function () {
           return call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields));
         }).then(function (d) {
-          host.innerHTML = '<p>已上架。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
+          host.innerHTML = '<p>已開始放售。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
           setTimeout(function () { location.reload(); }, 1200);
         }, function (err) {
           if (needsProfile(err) || (err && err.status === 401)) keepDraft(bookId, Object.assign({ payout_name: name }, fields));

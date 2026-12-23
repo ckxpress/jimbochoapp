@@ -17,7 +17,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Set a picture, and choose a username, once ([usernames.md](usernames.md)) | `#/me` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | `#/add` |
-| List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，上架 |
+| List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，放售 |
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
@@ -225,5 +225,5 @@ npm run test:worker   # the search API's metering, as before
   have them at once.
 - 我的書架 and listed copies are still separate: putting a book on the shelf
   never asks for a price, and only a listed copy (`copies`) can be bought. The
-  shelf's 「上架出售」 opens the listing form, which asks for it. Prices noted on
+  shelf's 「放售」 opens the listing form, which asks for it. Prices noted on
   shelves before this are kept, private, and fill in that form.
