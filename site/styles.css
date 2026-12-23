@@ -2447,9 +2447,6 @@ a.scan-cand {
 .mk-pen:hover { background: var(--bg-sunken); color: var(--text); }
 .mk-name-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
 .mk-name-form .mk-error { flex: 1 0 100%; margin: 0; }
-@media (max-width: 600px) {
-  .mk-name-form input { flex-basis: 100%; }
-}
 .mk-name-form input {
   flex: 1 1 160px;
   min-width: 0;
@@ -2460,6 +2457,9 @@ a.scan-cand {
   background: var(--bg-elev);
   color: var(--text);
   font: inherit;
+}
+@media (max-width: 600px) {
+  .mk-name-form input { flex-basis: 100%; }
 }
 .mk-profile-head > div { min-width: 0; overflow-wrap: anywhere; }
 /* The shelf on a public page: the grid is styled for the full width. */
