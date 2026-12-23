@@ -1290,42 +1290,33 @@ a.tag-link:focus-visible {
 
 /* ---------- bookshelf ---------- */
 
-/* A row's cards are equally tall: the title starts at the top, and the author
-   and publisher lines end at the bottom, so both line up across the row. */
-.grid:not(.list) .card-body {
-  flex: 1 1 auto;
+/* The shelf sign ends the title's first line, right under the cover, and a long
+   title wraps before it. Never on the cover: covers are shown clean. */
+.card-head {
   display: flex;
-  flex-direction: column;
-}
-/* The shelf sign ends the last of those lines, in their own size. Never on
-   the cover: covers are shown clean. */
-.card-foot {
-  display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 8px;
-  margin-top: auto;
 }
-/* One line more than elsewhere, for the width the sign takes. */
-.card-foot .card-meta {
+.card-head .card-title {
   flex: 1 1 auto;
   min-width: 0;
-  -webkit-line-clamp: 3;
 }
 .own-icon {
   flex: none;
   padding: 0;
   font: inherit;
-  font-size: 12px; /* .card-meta's */
+  font-size: 12px; /* the author's name, .card-meta */
+  line-height: calc(14.5px * 1.3); /* one line of .card-title */
   color: var(--text-soft);
   background: none;
   border: 0;
   cursor: pointer;
 }
-/* Room for a finger around a sign the size of a letter. */
+/* Room for a finger around a sign the size of a letter, short of the cover. */
 .own-icon::after {
   content: '';
   position: absolute;
-  inset: -16px -14px -16px -8px;
+  inset: -9px -14px -16px -14px;
 }
 .own-icon:hover,
 .own-icon.owned {
