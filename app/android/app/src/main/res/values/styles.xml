@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Capacitor sets this theme by name once the activity has started.
+         DayNight is what makes the page's prefers-color-scheme follow the phone. -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="colorAccent">#50e3c2</item>
+    </style>
+
+    <!-- Android 12 and later always draw a launch screen of their own before
+         the app can. A transparent icon leaves it plain dark, so LaunchView's
+         lettering is the first thing seen. -->
+    <style name="Launch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ink</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>

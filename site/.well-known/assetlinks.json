@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "store.justbooks.app",
+      "sha256_cert_fingerprints": [
+        "6D:01:51:62:D1:CF:DB:86:17:84:3F:EA:92:71:A4:1D:F0:7E:3C:F3:6C:07:54:51:37:AF:F8:CA:4A:D1:39:38"
+      ]
+    }
+  }
+]

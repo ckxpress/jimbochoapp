@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">義守書店</string>
+    <string name="launch_words">義守書店　因為義，所以守。</string>
+    <string name="saved_to_photos">已儲存到相簿</string>
+    <string name="saved_to_downloads">已儲存到「下載」資料夾</string>
+</resources>

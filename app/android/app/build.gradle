@@ -1,0 +1,61 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+
+android {
+    namespace = "store.justbooks.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "store.justbooks.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode 2
+        versionName "0.1.1"
+        // 32-bit and 64-bit phones. The emulator needs x86_64, in the debug build only.
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // The signing key is never in this repository: anyone holding it could make
+    // an app that Android lets open our sign-in links. app/README.md says where
+    // it is. Without the property, the release build comes out unsigned.
+    def keyFile = findProperty('justbooks.key')
+    if (keyFile) {
+        def key = new Properties()
+        file(keyFile).withInputStream { key.load(it) }
+        signingConfigs {
+            release {
+                storeFile = new File(file(keyFile).parentFile, key.storeFile)
+                storePassword = key.storePassword
+                keyAlias = key.keyAlias
+                keyPassword = key.storePassword
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            ndk { abiFilters "x86_64" }
+        }
+        release {
+            minifyEnabled = false
+            if (keyFile) signingConfig = signingConfigs.release
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    // The model is in the app, so barcodes are read offline and at the first try.
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+}
+
+apply from: 'capacitor.build.gradle'
