@@ -230,13 +230,15 @@
     <main id="app">
       <!-- Browse view -->
       <div id="browse-view">
-        <!-- Narrow screens only. The result count moves in here beside the
-             篩選 button; on a wide screen it stays in the toolbar next to
-             the sort control, and this whole row is hidden. -->
+        <!-- Narrow screens only. 瀏覽 is here as the panel starts folded, and
+             in the panel's heading on a wide screen. The result count moves
+             in here beside the buttons; on a wide screen it stays in the
+             toolbar next to the sort control, and this whole row is hidden. -->
         <div class="browse-head" id="browse-head">
           <button class="filters-toggle btn" id="filters-toggle" type="button" aria-expanded="false">
             篩選 <span class="badge" id="filters-count" hidden>0</span>
           </button>
+          <a class="btn" href="/browse/">瀏覽</a>
         </div>
 
         <aside class="sidebar" id="sidebar" aria-label="篩選">

@@ -2901,7 +2901,7 @@
       body.className = 'facet-body';
 
       var limit = facet.limit || 999;
-      var expanded = false;
+      var showing = limit; // 顯示更多 raises it
 
       // Which 200 are shown is still decided by how many books each has — a
       // list of the rarest publishers would be useless. The order they are
@@ -2930,7 +2930,7 @@
               return displayName(facet, entry.value).toLowerCase().indexOf(query) !== -1;
             })
           : options;
-        var cap = query || expanded ? 60 : limit;
+        var cap = query ? 60 : showing;
 
         body.innerHTML = '';
         matches.slice(0, cap).forEach(function (entry) {
@@ -2942,13 +2942,19 @@
           none.className = 'facet-empty';
           none.textContent = '沒有符合的項目';
           body.appendChild(none);
-        } else if (matches.length > cap) {
+        } else if (query && matches.length > cap) {
           var rest = document.createElement('p');
           rest.className = 'facet-empty';
           rest.textContent = '另有 ' + fmt(matches.length - cap) + ' 項，請縮窄關鍵字';
           body.appendChild(rest);
+        } else if (!query && facet.search && showing >= options.length && options.length >= FACET_LIMIT) {
+          // The end of the counted list, not of the publishers.
+          var others = document.createElement('p');
+          others.className = 'facet-empty';
+          others.textContent = '其他' + facet.label + '可在上面輸入名稱搜尋';
+          body.appendChild(others);
         }
-        if (more) more.hidden = !!query || expanded || options.length <= limit;
+        if (more) more.hidden = !!query || options.length <= showing;
       }
 
       var more = null;
@@ -2986,8 +2992,12 @@
         more.type = 'button';
         more.textContent = '顯示更多';
         more.addEventListener('click', function () {
-          expanded = true;
+          var from = showing;
+          showing += 60;
           paintOptions();
+          // The list scrolls in its own box, so bring the first new one into
+          // view: otherwise the button seems to do nothing.
+          body.scrollTop = body.children[from].offsetTop - body.children[0].offsetTop;
         });
         details.appendChild(more);
       }
