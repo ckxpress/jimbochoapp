@@ -4742,7 +4742,7 @@
     if (mine) {
       out.push(
         '<div class="shelf-actions">' +
-          '<a class="btn primary" href="#/scan">拍照加書</a>' +
+          '<a class="btn primary" href="#/scan">新增</a>' +
           '<button class="btn shelf-album" type="button" data-photo="album">選擇照片</button>' +
           (Shelf.remote() ? '<button class="btn" type="button" id="shelf-share" hidden>分享書架</button>' : '') +
           '<button class="btn" id="shelf-export">匯出 JSON</button>' +
