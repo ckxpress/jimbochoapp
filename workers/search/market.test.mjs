@@ -893,6 +893,100 @@ env.OPEN_SIGNUP = '';
   check('someone may choose their old name again', nameOf('e-1') === 'chan.taiman', nameOf('e-1'));
 }
 
+/* ------------------------------------------------ English books, from Open Library */
+{
+  const { DAILY_LOOKUPS } = await import('./lookup.js');
+  env.OPEN_SIGNUP = '1';
+  env.OPENLIBRARY_CONTACT = 'shop@example.com';
+  const member = await token('u-look', 'look@example.com');
+  const look = (tok, query) => call('GET', '/api/lookup?' + new URLSearchParams(query), tok);
+  const ISBN = '9780143127741';
+  let asked = [];
+  let answer = {};
+  env.__lookupFetch = async (url, options) => {
+    asked.push({ url, options });
+    const said = Object.keys(answer).find((part) => url.includes(part));
+    if (answer[said] instanceof Error) throw answer[said];
+    return answer[said] instanceof Response ? answer[said] : new Response(JSON.stringify(said ? answer[said] : {}));
+  };
+
+  check('signed out cannot look up', (await look(undefined, { isbn: ISBN })).status === 401);
+  check('a wrong check digit is refused', (await look(member, { isbn: '9780143127742' })).status === 400);
+  check('so is nothing at all', (await look(member, {})).status === 400);
+  let r = await look(member, { isbn: '9789620701238' });
+  check('a Hong Kong ISBN is not asked about', r.status === 200 && r.json.books.length === 0 && asked.length === 0, r.json);
+
+  answer = { ['ISBN:' + ISBN]: { ['ISBN:' + ISBN]: {
+    key: '/books/OL26631800M', title: ' The Body  Keeps the Score', subtitle: 'Brain, Mind, and Body', publish_date: 'Sep 08, 2015',
+    authors: [{ name: 'Bessel van der Kolk' }, { name: 'King, Jr.' }], publishers: [{ name: 'Penguin Group' }],
+  } } };
+  r = await look(member, { isbn: '0-14-312774-8' });
+  const book = r.json.books && r.json.books[0];
+  check('an ISBN-10 finds its book, in the form\'s words', r.status === 200 && r.json.books.length === 1 && book.title === 'The Body Keeps the Score' &&
+    book.authors === 'Bessel van der Kolk, King Jr.' && book.publisher === 'Penguin Group' && book.year === 2015 && book.isbn === ISBN && book.language === 'en', r.json);
+  check('Open Library is told who asks', /justbooks\.store; shop@example\.com/.test(asked[0].options.headers['user-agent']), asked[0].options.headers);
+  check('nothing is in the catalogue yet', !db.prepare('SELECT 1 FROM books WHERE isbn = ?').get(ISBN));
+  await look(member, { isbn: ISBN });
+  check('asked once', asked.length === 1, asked.length);
+
+  r = await call('POST', '/api/books', member, book);
+  check('and saved as it stands', r.status === 200 && r.json.duplicate === false && r.json.book.isbn === ISBN && r.json.book.year === 2015, r.json);
+  check('with where it came from', JSON.parse(db.prepare('SELECT doc FROM community_docs WHERE id = ?').get(r.json.book.id).doc).openlibrary === 'OL26631800M');
+  r = await call('GET', '/api/search?q=' + ISBN);
+  check('searchable at once', r.json.rows.length === 1, r.json);
+
+  asked = [];
+  answer = {};
+  await look(member, { isbn: '9780670785933' });
+  r = await look(member, { isbn: '9780670785933' });
+  check('a book it lacks is remembered too', r.json.books.length === 0 && asked.length === 1);
+  db.exec("UPDATE outside_books SET at = '2020-01-01T00:00:00.000Z'");
+  await look(member, { isbn: '9780670785933' });
+  check('for a month', asked.length === 2 && db.prepare('SELECT COUNT(*) AS n FROM outside_books').get().n === 1);
+  answer = { 'ISBN:9780062316097': { 'ISBN:9780062316097': { title: 'Untitled 9402' } } };
+  check('a placeholder title is no book', (await look(member, { isbn: '9780062316097' })).json.books.length === 0);
+
+  const edition = (key, isbn, over) => ({ key: '/books/' + key, title: 'The Body Keeps the Score', isbn_13: isbn ? [isbn] : undefined, publishers: ['Viking'], publish_date: '2014', languages: [{ key: '/languages/eng' }], ...over });
+  asked = [];
+  answer = {
+    'search.json': { docs: [{ key: '/works/OL2W', title: 'Workbook for The Body Keeps the Score' }, { key: '/works/OL1W', title: 'The Body Keeps the Score', author_name: ['Bessel van der Kolk'] }] },
+    '/works/OL1W/editions': { entries: [
+      edition('OL9M', '9780099590088', { title: 'The Body Keeps the Score: a Graphic History', publish_date: '2098' }),
+      edition('OL1M', '9780670785933'),
+      edition('OL2M', '9780143127741', { publishers: ['Penguin Group'], publish_date: 'Sep 08, 2015' }),
+      edition('OL3M', null, { isbn_10: ['0241003989'], languages: undefined, publish_date: '2020' }),
+      edition('OL4M', '9780593412701', { physical_format: 'eAudiobook' }),
+      edition('OL5M', '9798890981967', { title: 'Cuerpo Lleva la Cuenta', languages: [{ key: '/languages/spa' }] }),
+      edition('OL6M', '9788932473291', { languages: undefined }),
+      edition('OL7M', null),
+      edition('OL8M', '9780670785933'),
+    ] },
+  };
+  r = await look(member, { title: 'Body keeps the score', author: 'Van der Kolk', publisher: 'Penguin' });
+  check('a title gives the printed English editions, the publisher\'s first', r.json.books.map((b) => b.openlibrary).join() === 'OL2M,OL3M,OL1M,OL9M' && r.json.books[3].year === null &&
+    r.json.books[1].isbn === '9780241003985' && r.json.books[0].authors === 'Bessel van der Kolk', r.json);
+  check('in two questions', asked.length === 2, asked.map((a) => a.url));
+  check('a title nothing like it finds nothing', (await look(member, { title: 'Cooking for one' })).json.books.length === 0);
+
+  asked = [];
+  answer = { 'ISBN:9780316731027': new Error('secret upstream detail') };
+  r = await look(member, { isbn: '9780316731027' });
+  check('a dropped connection is tried again, then a plain 502', r.status === 502 && asked.length === 2 && !/secret/.test(r.json.error), r);
+  asked = [];
+  answer = { 'ISBN:9780316731027': new Response('slow down', { status: 429 }) };
+  r = await look(member, { isbn: '9780316731027' });
+  check('told to slow down, it does', r.status === 502 && asked.length === 1, r);
+  answer = {};
+  check('and a failure is not remembered', (await look(member, { isbn: '9780316731027' })).status === 200);
+
+  db.prepare('UPDATE outside_lookups SET n = ? WHERE uid = ?').run(DAILY_LOOKUPS, 'u-look');
+  check('the day has a limit', (await look(member, { isbn: '9781906598877' })).status === 429);
+  check('but kept answers are free', (await look(member, { isbn: '9780316731027' })).status === 200);
+  delete env.__lookupFetch;
+  delete env.OPENLIBRARY_CONTACT;
+  env.OPEN_SIGNUP = '';
+}
+
 /* ------------------------------------------------ reading a photo */
 {
   const { photoIn, DAILY_PHOTOS } = await import('./recognize.js');

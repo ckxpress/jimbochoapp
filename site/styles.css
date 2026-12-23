@@ -1911,6 +1911,16 @@ a.scan-cand {
   width: 100%;
   margin: 6px 0 0;
 }
+.scan-book.is-missing select {
+  width: 100%;
+  margin: 6px 0 0;
+}
+.scan-save {
+  margin-top: 8px;
+}
+.scan-book .scan-other {
+  margin-top: 12px;
+}
 /* In reach however long the shelf is. */
 .scan-add {
   position: sticky;
@@ -2114,6 +2124,10 @@ a.scan-cand {
 }
 .scan-cand:hover {
   border-color: var(--text-faint);
+}
+.scan-cand[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .scan-cand[disabled] {
   cursor: default;

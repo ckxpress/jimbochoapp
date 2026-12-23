@@ -24,6 +24,7 @@ import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
+import { lookup } from './lookup.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -86,7 +87,7 @@ export async function handleMarket(request, env, respond) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'admin'];
+    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -97,6 +98,7 @@ export async function handleMarket(request, env, respond) {
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
     else if (path === '/api/recognize' && method === 'POST') out = await recognize(ctx, await body(request, PHOTO_CHARS));
+    else if (path === '/api/lookup' && method === 'GET') out = await lookup(ctx, env.__lookupFetch);
     else if (path === '/api/books' && method === 'POST') out = await addBook(ctx, await body(request));
     else if (path === '/api/copies' && method === 'POST') out = await addCopy(ctx, await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));

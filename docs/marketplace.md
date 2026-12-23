@@ -17,6 +17,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Set a picture, and choose a username, once ([usernames.md](usernames.md)) | `#/me` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | photograph it (camera icon): with no match, the form appears under the photo, filled in. From a shelf photo, `#/add` |
+| Add an English book without typing it | the same, but when its ISBN starts 978-0, 978-1 or 979-8, or its title is in English, the details come from Open Library to be checked first (`GET /api/lookup`, `lookup.js`). 200 a day per member; the search box never asks it |
 | See all trades | 交易 tab next to 我的帳戶 → `#/requests` |
 | List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，放售 |
 | See who has a copy | any book page → 書友手上的這本書 |

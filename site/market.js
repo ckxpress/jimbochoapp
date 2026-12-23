@@ -1238,14 +1238,18 @@
     // #/add?title=…&isbn=…: what a photo said, when the catalogue lacks it.
     var given = {};
     new URLSearchParams(location.hash.split('?')[1] || '').forEach(function (value, key) { given[key] = value; });
-    addForm(box.lastChild, given);
+    var host = box.lastChild;
+    // From a barcode read before signing in: only its ISBN.
+    if (!given.isbn || given.title) return addForm(host, given);
+    host.textContent = '載入中…';
+    lookup({ isbn: given.isbn }).then(function (books) { addForm(host, books[0] || given); });
   }
 
   /* The form for a book the catalogue lacks. Reached only from a photo: under
      the photo itself (app.js), or at #/add from a shelf with several books.
      `opened` shows the new book, for a caller that minds the history. */
   function addForm(host, given, opened) {
-    host.innerHTML = '<form class="mk-form" id="mk-add">' +
+    host.innerHTML = (given.openlibrary ? '<p class="scan-lead">以下資料來自 Open Library。請對照手上的書，有錯就改，然後加入目錄。</p>' : '') + '<form class="mk-form" id="mk-add">' +
       '<label><span>書名 *</span><input name="title" required maxlength="300"></label>' +
       '<label><span>副題</span><input name="subtitle" maxlength="300"></label>' +
       '<label><span>作者</span><input name="authors" maxlength="600" placeholder="多位作者以逗號分隔"></label>' +
@@ -1258,7 +1262,7 @@
       '<label><span>備註</span><textarea name="notes" rows="2" maxlength="2000"></textarea></label>' +
       '<button class="btn primary" type="submit">加入目錄</button></form><div id="mk-add-result"></div>';
     var form = host.querySelector('#mk-add');
-    ['title', 'subtitle', 'authors', 'publisher', 'isbn'].forEach(function (key) {
+    ['title', 'subtitle', 'authors', 'publisher', 'year', 'isbn', 'language'].forEach(function (key) {
       if (given[key]) form[key].value = given[key];
     });
     form.addEventListener('submit', function (e) {
@@ -1267,6 +1271,7 @@
       ['title', 'subtitle', 'authors', 'publisher', 'year', 'isbn', 'series', 'language', 'notes'].forEach(function (k) {
         if (form[k].value.trim()) body[k] = form[k].value.trim();
       });
+      if (given.openlibrary && body.isbn === given.isbn) body.openlibrary = given.openlibrary;
       var btn = form.querySelector('button');
       btn.disabled = true;
       call('POST', '/api/books', body).then(function (d) {
@@ -1518,8 +1523,36 @@
     return call('POST', '/api/recognize', { image: jpeg });
   }
 
+  /**
+   * Books the catalogue lacks, as Open Library has them, in the names addForm
+   * uses: by { isbn } or { title, author, publisher }. workers/search/lookup.js
+   * answers for English books and for members only. Any failure is an empty
+   * list: the form can still be filled in by hand.
+   *
+   * One at a time, since a shelf may ask for dozens and Open Library allows
+   * a few a second.
+   */
+  var looking = Promise.resolve();
+  function lookup(query) {
+    if (!signedIn()) return Promise.resolve([]);
+    var params = new URLSearchParams();
+    Object.keys(query).forEach(function (key) { if (query[key]) params.set(key, query[key]); });
+    var answer = looking.then(function () {
+      return call('GET', '/api/lookup?' + params.toString());
+    }).then(function (d) { return d.books || []; }, function () { return []; });
+    looking = answer;
+    return answer;
+  }
+
+  /** Saves a new book as given. @returns Promise of its catalogue row */
+  function addBook(given) {
+    return call('POST', '/api/books', given).then(function (d) { return d.book; });
+  }
+
   window.Market = {
     recognize: recognize,
+    lookup: lookup,
+    addBook: addBook,
     addForm: addForm,
     countTrades: countTrades,
     init: init,
