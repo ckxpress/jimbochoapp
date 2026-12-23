@@ -152,13 +152,14 @@ fi
 # old app.js until someone purged, twice on 21 Dec 2026. A new query string
 # per deploy is a new cache key, so the HTML, which is never cached, always
 # pulls the matching code. The service worker matches with ignoreSearch.
-for page in "$DEST/index.html" "$DEST/diagnose.html"; do
+for page in "$DEST/index.html" "$DEST/browse/index.html" "$DEST/diagnose.html"; do
   [ -f "$page" ] || continue
   TMP="$page.stamping"
   sed -E "s#(src|href)=\"([A-Za-z0-9_./-]+\.(js|css|png|svg))\"#\1=\"\2?v=$STAMP\"#g" "$page" > "$TMP"
   mv "$TMP" "$page"
 done
 grep -q "app.js?v=$STAMP" "$DEST/index.html" || { echo "✗ could not version the scripts in index.html" >&2; exit 1; }
+grep -q "app.js?v=$STAMP" "$DEST/browse/index.html" || { echo "✗ could not version the scripts in browse/index.html" >&2; exit 1; }
 
 # What GitHub Pages serves for a path it has no file for: the app itself, so a
 # book's address still opens it if the Worker is not in front of it.
