@@ -1430,6 +1430,49 @@ a.tag-link:focus-visible {
 .shelf-actions .btn {
   cursor: pointer;
 }
+.shelf-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.shelf-share[hidden] {
+  display: none;
+}
+.shelf-share a,
+.shelf-share button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.shelf-share a:hover,
+.shelf-share button:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+.shelf-share svg {
+  width: 21px;
+  height: 21px;
+  fill: currentColor;
+}
+.shelf-share .line-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.share-said {
+  font-size: 13px;
+  color: var(--text-soft);
+}
 .shelf-note {
   font-size: 12.5px;
   color: var(--text-faint);

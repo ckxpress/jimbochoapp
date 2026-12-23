@@ -4744,10 +4744,10 @@
         '<div class="shelf-actions">' +
           '<a class="btn primary" href="#/scan">新增</a>' +
           '<button class="btn shelf-album" type="button" data-photo="album">選擇照片</button>' +
-          (Shelf.remote() ? '<button class="btn" type="button" id="shelf-share" hidden>分享書架</button>' : '') +
-          '<button class="btn" id="shelf-export">匯出 JSON</button>' +
-          '<label class="btn" for="shelf-import">匯入 JSON<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
+          '<label class="btn" for="shelf-import">批量匯入<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
+          '<button class="btn" id="shelf-export">匯出</button>' +
           '</div>' +
+          (Shelf.remote() ? '<div class="shelf-share" id="shelf-share" role="group" aria-label="分享書架" hidden></div>' : '') +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
               '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
@@ -4817,6 +4817,40 @@
     return wrap;
   }
 
+  /* Where a shelf can be shared. {u} is its address and {t} a line of text.
+     Facebook takes the address alone. Logos: Simple Icons (CC0). */
+  var SHARE_TO = [
+    { name: 'Threads', url: 'https://www.threads.com/intent/post?text={t}&url={u}',
+      path: 'M18.263 11.097c-.03-3.486-1.92-5.586-5.111-5.586-2.13 0-3.922.963-4.863 2.499l2.062 1.438c.535-.843 1.272-1.543 2.628-1.543 1.528 0 2.318.85 2.544 2.431a15 15 0 0 0-2.236-.173c-4.125 0-6.068 1.867-6.068 4.336s1.943 3.99 4.804 3.99c3.139 0 5.013-2.115 5.781-4.735.798.361 1.348 1.204 1.348 2.47 0 3.387-3.907 5.232-7.22 5.232-4.885 0-8.077-3.207-8.077-8.424 0-6.392 4.223-10.487 9.9-10.487 3.808 0 5.69 1.671 6.97 3.914l2.108-1.475C21.44 2.078 18.331 0 13.663 0 6.227 0 1.168 5.277 1.168 12.934c0 7 4.953 11.066 10.856 11.066 4.878 0 9.809-2.846 9.809-7.716 0-2.545-1.46-4.231-3.569-5.187m-6.33 4.855c-1.077 0-2.026-.512-2.026-1.453 0-1.483 1.822-1.934 3.606-1.934.678 0 1.34.045 1.927.173-.422 1.927-1.671 3.215-3.508 3.214Z' },
+    { name: 'Facebook', url: 'https://www.facebook.com/sharer/sharer.php?u={u}',
+      path: 'M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z' },
+    { name: 'WhatsApp', url: 'https://wa.me/?text={t}%20{u}',
+      path: 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z' },
+    { name: 'X', url: 'https://x.com/intent/tweet?text={t}&url={u}',
+      path: 'M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z' },
+  ];
+
+  /** A row of round logos: one that copies `url`, then one for each platform. */
+  function fillShare(host, url, text) {
+    host.innerHTML =
+      '<button type="button" title="複製連結" aria-label="複製連結">' +
+      '<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7H7a5 5 0 0 0 0 10h3M14 7h3a5 5 0 0 1 0 10h-3M8 12h8"/></svg></button>' +
+      SHARE_TO.map(function (s) {
+        var href = s.url.replace('{u}', encodeURIComponent(url)).replace('{t}', encodeURIComponent(text));
+        return '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener" title="' + s.name + '" aria-label="分享到 ' + s.name + '">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + s.path + '"/></svg></a>';
+      }).join('') +
+      '<span class="share-said" role="status"></span>';
+    var said = host.querySelector('.share-said');
+    host.querySelector('button').addEventListener('click', function () {
+      copyText(url).then(function (ok) {
+        if (!ok) { window.prompt('複製這個連結來分享書架：', url); return; }
+        said.textContent = '已複製連結';
+        setTimeout(function () { said.textContent = ''; }, 2500);
+      });
+    });
+  }
+
   function wireShelfActions(ids) {
     var share = document.getElementById('shelf-share');
     // The address is fetched first: Safari only lets a tap copy text that is
@@ -4825,13 +4859,7 @@
       var url = location.origin + UserUrl.href(me);
       var note = document.getElementById('shelf-public');
       share.hidden = me.shelf_private; // the page would not show it
-      share.addEventListener('click', function () {
-        copyText(url).then(function (ok) {
-          share.textContent = ok ? '已複製連結 ✓' : '請手動複製';
-          if (!ok) window.prompt('複製這個連結來分享書架：', url);
-          setTimeout(function () { share.textContent = '分享書架'; }, 2500);
-        });
-      });
+      fillShare(share, url, '來看看我在義守書店的書架');
       if (!note) return;
       note.innerHTML = me.shelf_private
         ? '你的書架現時不公開，所以不能分享。可在<a href="#/me">我的帳戶</a>設為公開。'
