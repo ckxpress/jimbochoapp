@@ -634,11 +634,12 @@
     showMyTabs(path);
   }
 
-  /** 我的書架 | 我的帳戶, over the signed-in reader's own two pages. */
+  /** 我的書架 | 我的帳戶 | 交易, over the signed-in reader's own pages. */
   function showMyTabs(path) {
     var on = onHome() && bookKey() === null && Shelf.remote() && Shelf.signedIn() &&
-      (path === '/me' || (path === '/shelf' && !sharedShelf()));
+      (path === '/me' || path === '/requests' || (path === '/shelf' && !sharedShelf()));
     el.myTabs.hidden = !on;
+    if (on && path !== '/requests') Market.countTrades(); // that page counts its own
     el.myTabs.querySelectorAll('a').forEach(function (a) {
       if (on && a.getAttribute('href') === '#' + path) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -3854,15 +3855,21 @@
     }
     var read = scan.read || {};
     var said = [read.title && '《' + read.title + '》', read.author, read.isbn && 'ISBN ' + read.isbn].filter(Boolean).join(' ');
+    var canAdd = !!said && Shelf.remote();
     return picture + '<div class="scan-which">' +
-      '<h1 class="scan-h">' + (scan.view === 'which' ? '是哪一本？' : scan.note ? '未能辨認' : '目錄裡找不到') + '</h1>' +
+      '<h1 class="scan-h">' + (scan.view === 'which' ? '是哪一本？' : scan.note ? '未能辨認' : '目錄還沒有這本書') + '</h1>' +
       (scan.note ? '<p class="scan-lead">' + escapeHtml(scan.note) + '</p>' : '') +
       (scan.signIn ? '<p><a class="btn primary" id="scan-signin" href="#/signin">登入</a></p>' : '') +
-      (said ? '<p class="scan-lead">照片讀到：' + escapeHtml(said) + '</p>' : '') +
+      // The form for a new book shows it all again.
+      (said && !(scan.view === 'lost' && canAdd && Shelf.signedIn())
+        ? '<p class="scan-lead">照片讀到：' + escapeHtml(said) + '</p>' : '') +
+      (scan.view === 'lost' && canAdd ? newBookHtml(read) : '') +
       '<div id="scan-options">' + optionsHtml(scan.rows) + '</div>' +
-      '<label class="scan-field" for="scan-title">' + (scan.view === 'which' ? '都不是？輸入書名或 ISBN' : '輸入書名或 ISBN') +
+      (scan.view === 'which' && canAdd
+        ? '<p><a class="btn" href="' + escapeAttr(addHref(read)) + '">都不是，加入這本新書</a></p>' : '') +
+      '<label class="scan-field" for="scan-title">' +
+      (scan.view === 'which' ? '或者輸入書名或 ISBN 再找' : canAdd ? '照片讀錯了？輸入書名或 ISBN 再找' : '輸入書名或 ISBN') +
       '<input id="scan-title" type="search" autocomplete="off" spellcheck="false"></label>' +
-      (said ? '<p class="scan-tip">目錄沒有這本書？<a href="' + escapeAttr(addHref(read)) + '">新增到目錄</a></p>' : '') +
       (scan.photo ? '<button class="linkish" id="scan-by-hand" type="button">拍的是一排書？逐條書脊對照</button>' : '') +
       '</div>';
   }
@@ -3884,9 +3891,21 @@
     return [(row.authors || []).join('、'), row.publisher, row.year, row.isbn].filter(Boolean).join(' · ');
   }
 
+  /** The offer to add a book the catalogue lacks: bindWhich puts the form in. */
+  function newBookHtml(read) {
+    return Shelf.signedIn()
+      ? '<p class="scan-lead">核對以下資料，就可以把它加入目錄。</p><div id="scan-new"></div>'
+      : '<p><a class="btn primary" href="' + escapeAttr(addHref(read)) + '">登入並加入這本書</a></p>';
+  }
+
+  /** What a photo said, under the names of the fields in Market.addForm. */
+  function givenBy(read) {
+    return { title: read.title, subtitle: read.subtitle, authors: read.author, publisher: read.publisher, isbn: read.isbn };
+  }
+
   /** 新增一本書, with what the photo said filled in. */
   function addHref(read) {
-    var given = { title: read.title, subtitle: read.subtitle, authors: read.author, publisher: read.publisher, isbn: read.isbn };
+    var given = givenBy(read);
     var params = new URLSearchParams();
     Object.keys(given).forEach(function (key) { if (given[key]) params.set(key, given[key]); });
     return '#/add?' + params.toString();
@@ -3897,6 +3916,8 @@
     if (signIn) signIn.addEventListener('click', function () {
       try { sessionStorage.setItem('market.after', '#/scan'); } catch (e) { /* private mode */ }
     });
+    var fresh = document.getElementById('scan-new');
+    if (fresh) Market.addForm(fresh, givenBy(scan.read), openFound);
     var box = document.getElementById('scan-title');
     var token = 0;
     var timer = null;

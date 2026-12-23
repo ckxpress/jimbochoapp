@@ -563,12 +563,11 @@
   function renderMe(box) {
     if (!signedIn()) { location.hash = '#/signin'; return; }
     box.classList.add('mk-me');
-    Promise.all([loadMe(true), call('GET', '/api/me/copies'), call('GET', '/api/me/wants'), call('GET', '/api/requests')])
+    Promise.all([loadMe(true), call('GET', '/api/me/copies'), call('GET', '/api/me/wants')])
       .then(function (r) {
         var u = r[0];
         var copies = r[1].copies;
         var wants = r[2].wants;
-        var requests = r[3].requests;
         var paid = u.payout ? splitMobile(u.payout.fps_id) : null;
         // Someone paid by FPS but with no phone saved: offer that mobile.
         var tel = splitMobile(u.phone || (paid && !paid.other ? u.payout.fps_id : ''));
@@ -579,11 +578,8 @@
         // else was refused for want of it.
         var askName = payOn && (u.payout || sessionStorage.getItem('market.needPayout'));
         var elsewhere = payOn && paid && (paid.other || paid.code !== tel.code || paid.number !== tel.number);
-        var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
           '<h1 class="sr-only">我的帳戶</h1><div id="mk-identity"></div>' +
-          '<div class="mk-actions"><a class="btn" href="#/requests">交易 ' + (open.length ? '<span class="badge">' + open.length + '</span>' : '') + '</a>' +
-          '<a class="btn" href="#/add">新增一本目錄沒有的書</a></div>' +
           '<form class="mk-form" id="mk-profile">' +
           '<label><span>手機號碼</span><span class="mk-mobile">' +
           '<input name="phone_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(tel.code) + '">' +
@@ -1011,10 +1007,25 @@
     }, function (err) { handle(err, host); });
   }
 
+  /* How many trades are still open, on the 交易 tab. */
+  function showTradeCount(requests) {
+    var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; }).length;
+    var badge = document.getElementById('trades-count');
+    badge.textContent = open || '';
+    badge.hidden = !open;
+  }
+
+  function countTrades() {
+    call('GET', '/api/requests').then(function (d) { showTradeCount(d.requests); }, function () { /* the tab works without it */ });
+  }
+
   function renderRequests(box) {
+    if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
+    box.classList.add('mk-me');
     call('GET', '/api/requests').then(function (d) {
       var rows = d.requests;
-      box.innerHTML = '<a class="backlink" href="#/me">← 我的帳戶</a><h1>交易</h1>' +
+      showTradeCount(rows);
+      box.innerHTML = '<h1 class="sr-only">交易</h1>' +
         (rows.length ? '<ul class="mk-list">' + rows.map(function (q) {
           var who = q.role === 'buyer' ? '向 ' + esc(q.seller_name) + ' 索取' : esc(q.buyer_name) + ' 想要';
           return '<li><a href="#/request/' + encodeURIComponent(q.id) + '">' + esc(q.title || q.book_id) + '</a>' +
@@ -1222,9 +1233,19 @@
 
   function renderAdd(box) {
     if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
-    box.innerHTML = '<a class="backlink" href="#/me">← 我的帳戶</a><h1>新增一本書</h1>' +
-      '<p>目錄找不到你手上的書？在這裏加入，所有人立即可以搜尋到。請先用書名或 ISBN 搜尋一次，避免重複。</p>' +
-      '<form class="mk-form" id="mk-add">' +
+    box.innerHTML = '<a class="backlink" href="#/">← 返回全部書刊</a><h1>新增一本書</h1>' +
+      '<p>目錄找不到你手上的書？在這裏加入，所有人立即可以搜尋到。</p><div></div>';
+    // #/add?title=…&isbn=…: what a photo said, when the catalogue lacks it.
+    var given = {};
+    new URLSearchParams(location.hash.split('?')[1] || '').forEach(function (value, key) { given[key] = value; });
+    addForm(box.lastChild, given);
+  }
+
+  /* The form for a book the catalogue lacks. Reached only from a photo: under
+     the photo itself (app.js), or at #/add from a shelf with several books.
+     `opened` shows the new book, for a caller that minds the history. */
+  function addForm(host, given, opened) {
+    host.innerHTML = '<form class="mk-form" id="mk-add">' +
       '<label><span>書名 *</span><input name="title" required maxlength="300"></label>' +
       '<label><span>副題</span><input name="subtitle" maxlength="300"></label>' +
       '<label><span>作者</span><input name="authors" maxlength="600" placeholder="多位作者以逗號分隔"></label>' +
@@ -1236,10 +1257,9 @@
       '<option value="en">英文</option><option value="ja">日文</option><option value="ko">韓文</option><option value="und">其他</option></select></label>' +
       '<label><span>備註</span><textarea name="notes" rows="2" maxlength="2000"></textarea></label>' +
       '<button class="btn primary" type="submit">加入目錄</button></form><div id="mk-add-result"></div>';
-    var form = box.querySelector('#mk-add');
-    // #/add?title=…&isbn=…: what a photo said, when the catalogue lacks it.
-    new URLSearchParams(location.hash.split('?')[1] || '').forEach(function (value, key) {
-      if (['title', 'subtitle', 'authors', 'publisher', 'isbn'].indexOf(key) !== -1) form[key].value = value;
+    var form = host.querySelector('#mk-add');
+    ['title', 'subtitle', 'authors', 'publisher', 'isbn'].forEach(function (key) {
+      if (given[key]) form[key].value = given[key];
     });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -1250,18 +1270,17 @@
       var btn = form.querySelector('button');
       btn.disabled = true;
       call('POST', '/api/books', body).then(function (d) {
-        var out = box.querySelector('#mk-add-result');
+        var out = host.querySelector('#mk-add-result');
         if (d.duplicate) {
-          sessionStorage.setItem('market.listAfterAdd', d.book.id);
           out.innerHTML = '<p>目錄已有這本書：' + bookLink(d.book.id, d.book.title_display || d.book.title) +
-            '。打開它的頁面就可以放售。</p>';
+            '。</p>';
           btn.disabled = false;
         } else {
-          // Adding a book only catalogues it; nobody can buy it until a copy
-          // is listed. Almost everyone adding a book has it in hand, so the
-          // book page opens with the listing form ready.
-          sessionStorage.setItem('market.listAfterAdd', d.book.id);
-          Nav.go(BookUrl.href({ id: d.book.id }));
+          // As with a photo of a book the catalogue has: its page, where it
+          // can go on the shelf or be listed.
+          var added = { id: d.book.id };
+          if (opened) opened(added);
+          else Nav.go(BookUrl.href(added));
         }
       }, function (err) { btn.disabled = false; handle(err, form); });
     });
@@ -1317,13 +1336,7 @@
         if (!signedIn()) { handle({ status: 401 }); return; }
         listForm(host.querySelector('#mk-form-host'), id);
       });
-      if (ids.indexOf(sessionStorage.getItem('market.listAfterAdd')) !== -1 && signedIn()) {
-        sessionStorage.removeItem('market.listAfterAdd');
-        var formHost = host.querySelector('#mk-form-host');
-        formHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">已加入目錄。填寫價錢和書況，就可以讓其他書友購買或索取。</p>');
-        listForm(formHost, id);
-        host.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else if (signedIn()) {
+      if (signedIn()) {
         var draft = takeDraft(ids);
         if (draft) {
           var draftHost = host.querySelector('#mk-form-host');
@@ -1507,6 +1520,8 @@
 
   window.Market = {
     recognize: recognize,
+    addForm: addForm,
+    countTrades: countTrades,
     init: init,
     account: function () { return ENABLED ? account() : null; },
     enabled: function () { return ENABLED; },

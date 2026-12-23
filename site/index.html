@@ -220,8 +220,8 @@
             <svg viewBox="2 2.5 20 20" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></svg>
           </a>
           <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
-          <!-- 我的書架 and 我的帳戶, once signed in: one section, with a tab
-               for each (#my-tabs). -->
+          <!-- 我的書架, 我的帳戶 and 交易, once signed in: one section, with a
+               tab for each (#my-tabs). -->
           <a class="account-link" id="account-link" href="#/shelf" title="我的書架及帳戶" aria-label="我的書架及帳戶" hidden></a>
         </div>
       </div>
@@ -310,9 +310,10 @@
       <div id="about-view" hidden></div>
       <!-- The reader's own section, opened from the avatar. The tabs stand in
            for the heading of the page below them. -->
-      <nav class="my-tabs" id="my-tabs" aria-label="我的書架及帳戶" hidden>
+      <nav class="my-tabs" id="my-tabs" aria-label="我的書架、帳戶及交易" hidden>
         <a href="#/shelf">我的書架</a>
         <a href="#/me">我的帳戶</a>
+        <a href="#/requests">交易 <span class="badge" id="trades-count" hidden></span></a>
       </nav>
       <!-- Bookshelf -->
       <div id="shelf-view" hidden></div>
