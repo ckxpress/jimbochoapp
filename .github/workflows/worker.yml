@@ -18,9 +18,6 @@
 #   secrets   AIRWALLEX_CLIENT_ID, AIRWALLEX_API_KEY, AIRWALLEX_WEBHOOK_SECRET
 #                                    FPS payments; off until the first two are set.
 #                                    Copied into the Worker's own secrets on deploy.
-#             FIREBASE_SERVICE_ACCOUNT  key of a service account that may only
-#                                    manage Firebase sign-in: puts a 6-digit
-#                                    code in sign-in emails (docs/marketplace.md)
 #
 # Without the token the tests still run and the deploy step says it skipped.
 name: Deploy API Worker
@@ -92,7 +89,6 @@ jobs:
           AIRWALLEX_CLIENT_ID: ${{ secrets.AIRWALLEX_CLIENT_ID }}
           AIRWALLEX_API_KEY: ${{ secrets.AIRWALLEX_API_KEY }}
           AIRWALLEX_WEBHOOK_SECRET: ${{ secrets.AIRWALLEX_WEBHOOK_SECRET }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "> Skipped: no \`CLOUDFLARE_API_TOKEN\` secret, so nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
@@ -119,17 +115,11 @@ jobs:
               | npx -y wrangler@4 secret bulk > /dev/null
             echo "Airwallex secrets updated" >> /tmp/deploy.txt
           fi
-          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            node -e 'const s=process.env.FIREBASE_SERVICE_ACCOUNT;const k=JSON.parse(s);if(!k.private_key||!k.client_email)throw new Error("FIREBASE_SERVICE_ACCOUNT is not a service account key");process.stdout.write(JSON.stringify({FIREBASE_SERVICE_ACCOUNT:s}))' \
-              | npx -y wrangler@4 secret bulk > /dev/null
-            echo "Firebase key updated" >> /tmp/deploy.txt
-          fi
           {
             echo "### Worker deployed"
             echo '```'
             grep -E 'Deployed|Current Version|https://' /tmp/deploy.txt || true
             echo '```'
             grep -q 'Airwallex secrets' /tmp/deploy.txt && echo "Airwallex secrets updated; FPS payments on (fee ${PLATFORM_FEE_PERCENT:-0}%; automatic payouts $([ "$AUTO_PAYOUT" = 1 ] && echo on || echo off))." || echo "> No Airwallex secrets: FPS payments are off; buyers and sellers settle between themselves."
-            grep -q 'Firebase key' /tmp/deploy.txt && echo "Sign-in emails carry a 6-digit code." || echo "> No \`FIREBASE_SERVICE_ACCOUNT\` secret: sign-in uses Firebase's own email, with a link only."
             [ -n "$FIREBASE_PROJECT_ID" ] || echo "> No \`FIREBASE_PROJECT_ID\` variable: sign-in is off, marketplace writes answer 503."
           } >> "$GITHUB_STEP_SUMMARY"

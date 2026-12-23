@@ -2051,12 +2051,6 @@ a.tag-link:focus-visible {
 .mk-form > .btn {
   justify-self: start;
 }
-.mk-form .mk-code {
-  max-width: 9em;
-  font-size: 1.35em;
-  letter-spacing: 0.2em;
-  font-variant-numeric: tabular-nums;
-}
 .mk-sf-chosen:not(:empty) {
   margin: 8px 0;
   padding: 10px 12px;
