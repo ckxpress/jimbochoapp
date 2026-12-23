@@ -13,7 +13,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 
 | | Where |
 |---|---|
-| Sign in with an email link (no password) | 登入 in the top bar → `#/signin` |
+| Sign in with a 6-digit code or a link, by email (no password) | 登入 in the top bar → `#/signin` |
 | Set a picture, and choose a username, once ([usernames.md](usernames.md)) | `#/me` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | `#/add` |
@@ -187,13 +187,44 @@ private shelf still counts in the ranking, which names nobody.
 The default ranking counts, per book, the distinct readers who have it on
 their shelf or have a copy listed (available or reserved).
 
+## Sign-in emails with a code
+
+A link in an email opens in the browser, and on iPhone and iPad the Home
+Screen app does not share a sign-in with the browser. So the email carries a
+6-digit code too, typed into the page or app that asked for it.
+
+- `POST /api/signin-email` (`{ email, invite }`) does the invite check below,
+  then sends the email from `signin@justbooks.store` and returns an `id` that
+  only the asking page holds. `POST /api/signin-code` (`{ id, code }`) swaps a
+  right code for a one-time Firebase `oobCode`, and the page signs in with it
+  as if the link had been opened. Accounts are the same Firebase users either
+  way.
+- A code lasts 10 minutes, works once and allows 5 tries. An address is sent
+  at most 5 an hour and 10 a day. Codes and ids are stored only as hashes
+  (`signin_codes`), for a day.
+- Whenever the Worker cannot send one (not set up, over a limit, Google or
+  Cloudflare failing), it answers `{ sent: false }` and the site asks Firebase
+  for its own email, with a link only. The reason is in the Worker's logs.
+
+It is off until both of these are done:
+
+1. **Cloudflare** → Compute → Email Service → Email Sending → Onboard Domain →
+   `justbooks.store`. Needs Workers Paid, which includes 3,000 emails a month.
+2. **Google Cloud**, project `justbooks-store` → IAM & Admin → Service
+   Accounts → create one with only the role **Firebase Authentication Admin** →
+   Keys → Add key → JSON. Save the whole file as the repository secret
+   `FIREBASE_SERVICE_ACCOUNT`, then run the *Deploy API Worker* workflow.
+
+To go back to Firebase's email, delete the secret from GitHub and from the
+Worker (Settings → Variables and Secrets).
+
 ## Invite-only sign-up
 
-A new account needs an invite. Before asking Firebase for the sign-in email,
-the site asks `POST /api/signin-check` (`{ email, invite }`); an address that
-is not a member's, with no unused invite, gets 403 and the page says the shop
+A new account needs an invite. Before the sign-in email is sent,
+`POST /api/signin-email` (or `/api/signin-check`, which only checks) looks at
+`{ email, invite }`; an address that is not a member's, with no unused invite, gets 403 and the page says the shop
 is invite only instead of sending anything. That answer reveals whether an
-address is a member's, so one connection gets 20 checks per clock hour, then
+address is a member's, so one connection gets 20 of either per clock hour, then
 429 (`signin_checks`).
 
 The check is a courtesy, not the lock: Firebase itself would send an email to

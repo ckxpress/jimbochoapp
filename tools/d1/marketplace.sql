@@ -205,6 +205,20 @@ CREATE TABLE IF NOT EXISTS signin_checks (
   PRIMARY KEY (ip, hour)
 );
 
+-- The 6-digit codes in sign-in emails (workers/search/signin.js). Neither the
+-- code nor the id the asking page holds is here, only hashes of them. Rows go
+-- after a day: they are also the count of codes sent to an address.
+CREATE TABLE IF NOT EXISTS signin_codes (
+  id_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  tries INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS signin_codes_email ON signin_codes (email, created_at);
+
 -- The number in /isbn/na<n>, for a book its ISBN cannot name. Handed out by
 -- book-numbers.sql and by addBook(), once, and never reused: people share and
 -- bookmark these addresses, and the rowids in `books` change on a re-import.

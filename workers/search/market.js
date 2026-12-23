@@ -24,6 +24,7 @@ import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
+import { sendCode, checkCode } from './signin.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
@@ -84,6 +85,8 @@ export async function handleMarket(request, env, respond) {
 
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
+    if (method === 'POST' && path === '/api/signin-email') return respond(await signinEmail(ctx, await body(request)), 200, noStore);
+    if (method === 'POST' && path === '/api/signin-code') return respond(await signinCode(ctx, await body(request)), 200, noStore);
 
     const owned = ['me', 'books', 'copies', 'wants', 'requests', 'admin'];
     if (!owned.includes(seg[0])) return null;
@@ -238,22 +241,61 @@ export const SIGNIN_CHECKS_HOURLY = 20;
  * strangers out is authenticate().
  */
 async function signinCheck(ctx, input) {
-  const { env, request } = ctx;
-  if (String(env.OPEN_SIGNUP || '') === '1') return { ok: true };
+  if (String(ctx.env.OPEN_SIGNUP || '') === '1') return { ok: true };
+  const email = signinAddress(input);
+  await countSignin(ctx);
+  await maySignIn(ctx, email, input);
+  return { ok: true };
+}
+
+/**
+ * The same question, and on a yes the sign-in email itself, with a 6-digit
+ * code in it (signin.js). `{ sent: false }` means this server cannot send
+ * one, and the site asks Firebase for its own email instead.
+ */
+async function signinEmail(ctx, input) {
+  const email = signinAddress(input);
+  if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(email)) throw new HttpError(400, 'invalid email');
+  await countSignin(ctx);
+  if (String(ctx.env.OPEN_SIGNUP || '') !== '1') await maySignIn(ctx, email, input);
+  return sendCode(ctx.env, email, String(input.invite || '').trim().slice(0, 40));
+}
+
+/** The code typed back, for a one-time Firebase code to sign in with. */
+async function signinCode(ctx, input) {
+  const code = String(input.code || '');
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'a code is six digits');
+  const out = await checkCode(ctx.env, String(input.id || '').slice(0, 64), code).catch((err) => {
+    console.error('sign-in code', (err && err.message) || err);
+    throw new HttpError(502, 'could not sign in just now');
+  });
+  if (!out) throw new HttpError(410, 'this code has expired');
+  if (!out.oobCode) throw new HttpError(out.left ? 403 : 410, out.left ? 'wrong code: ' + out.left + ' left' : 'this code has expired');
+  return out;
+}
+
+function signinAddress(input) {
   const email = String(input.email || '').trim().slice(0, 320);
   if (!email) throw new HttpError(400, 'email is required');
+  return email;
+}
 
+/** One more sign-in attempt from this connection, or 429. */
+async function countSignin({ env, request }) {
   const hour = nowIso().slice(0, 13);
   await env.DB.prepare('DELETE FROM signin_checks WHERE hour < ?').bind(hour).run();
   const n = await env.DB.prepare(
     'INSERT INTO signin_checks (ip, hour, n) VALUES (?, ?, 1) ON CONFLICT (ip, hour) DO UPDATE SET n = n + 1 RETURNING n'
   ).bind(network(request.headers.get('cf-connecting-ip') || ''), hour).first('n');
   if (n > SIGNIN_CHECKS_HOURLY) throw new HttpError(429, 'too many sign-in attempts');
+}
 
-  if (await env.DB.prepare('SELECT 1 AS yes FROM users WHERE email = ? COLLATE NOCASE').bind(email).first()) return { ok: true };
+/** Passes for a member or a good invite; otherwise throws the 403. */
+async function maySignIn({ env }, email, input) {
+  if (await env.DB.prepare('SELECT 1 AS yes FROM users WHERE email = ? COLLATE NOCASE').bind(email).first()) return;
   const code = String(input.invite || '').trim().slice(0, 40);
   const invite = code && await env.DB.prepare('SELECT used_by FROM invites WHERE code = ?').bind(code).first();
-  if (invite && !invite.used_by) return { ok: true };
+  if (invite && !invite.used_by) return;
   throw new HttpError(403, INVITE_ONLY + (invite ? ': this invite has been used' : code ? ': no such invite' : ''));
 }
 
