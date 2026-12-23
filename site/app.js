@@ -2588,7 +2588,7 @@
 
     // One control per card: the grid gets the small one at the end of the
     // title's first line, right under the cover, so nothing covers the cover;
-    // the list gets the labelled one at the bottom right of the row.
+    // the list gets the labelled one at the bottom of the row, beside the tags.
     if (state.view === 'list') {
       body.appendChild(title);
     } else {

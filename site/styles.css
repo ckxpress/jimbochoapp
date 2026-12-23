@@ -876,6 +876,30 @@ mark {
   flex: 1 1 0;
   min-width: min-content;
 }
+/* A wide screen puts 我有 right after the ISBN, not across the page from it.
+   The space belongs to the tags, so a book without any has 我有 at the left,
+   in line with its text. */
+@media (min-width: 901px) {
+  .card-foot {
+    align-items: flex-start;
+    column-gap: 0;
+    padding-top: 6px;
+  }
+  .card-notes {
+    flex: 0 1 auto;
+  }
+  .card-notes .tagrow:not(:empty) {
+    align-items: center;
+    min-height: 27px; /* 我有, so the tags sit level with it */
+    margin: 0 16px 0 0;
+  }
+  .card-notes .card-dupes {
+    margin-right: 16px;
+  }
+  .card-foot .own-inline {
+    margin-left: 0;
+  }
+}
 .grid.list .card-title {
   font-size: 16px;
   -webkit-line-clamp: 2;
