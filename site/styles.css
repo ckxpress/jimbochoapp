@@ -1473,6 +1473,26 @@ a.tag-link:focus-visible {
   font-size: 13px;
   color: var(--text-soft);
 }
+/* On a phone, five in one row beside the cover, and the word that the link is
+   copied goes in the space under them, so the page does not move. */
+@media (max-width: 520px) {
+  .book-share {
+    position: relative;
+    gap: 6px;
+    margin-bottom: 24px;
+  }
+  .book-share a,
+  .book-share button {
+    width: clamp(32px, calc((100% - 24px) / 5), 44px);
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .book-share .share-said {
+    position: absolute;
+    top: 100%;
+    left: 0;
+  }
+}
 .shelf-note {
   font-size: 12.5px;
   color: var(--text-faint);

@@ -3348,6 +3348,8 @@
       el.detail.innerHTML = detailHtml(book, book);
       var host = el.detail.querySelector('.detail-cover');
       if (host) host.replaceWith(bigCover(book, book));
+      fillShare(el.detail.querySelector('.book-share'), location.origin + BookUrl.at(found.path),
+        '《' + (displayTitle(book) || '無題') + '》— 義守書店');
       var ownHost = el.detail.querySelector('#detail-own');
       if (ownHost) {
         ownHost.replaceWith(
@@ -3569,7 +3571,15 @@
     var otherTitle = altTitle(book);
     if (otherTitle) out.push('<p class="sub">' + escapeHtml(otherTitle) + '</p>');
     if (book.subtitle) out.push('<p class="sub">' + escapeHtml(book.subtitle) + '</p>');
-    if (authors.length) out.push('<p class="byline">' + authors.join(' · ') + '</p>');
+    // As on the cards: the author, and the publisher right under.
+    var by = [
+      authors.join(' · '),
+      book.publisher
+        ? metaLinkHtml(book.publisher, '#/?publisher=' + encodeURIComponent(book.publisher), '瀏覽出版者：' + book.publisher)
+        : '',
+    ].filter(Boolean);
+    if (by.length) out.push('<p class="byline">' + by.join('<br>') + '</p>');
+    out.push('<div class="shelf-share book-share" role="group" aria-label="分享這本書"></div>');
 
     if (book.description && book.description.text) {
       out.push(
@@ -4817,7 +4827,7 @@
     return wrap;
   }
 
-  /* Where a shelf can be shared. {u} is its address and {t} a line of text.
+  /* Where a shelf or a book can be shared. {u} is its address and {t} a line of text.
      Facebook takes the address alone. Logos: Simple Icons (CC0). */
   var SHARE_TO = [
     { name: 'Threads', url: 'https://www.threads.com/intent/post?text={t}&url={u}',
@@ -4844,7 +4854,7 @@
     var said = host.querySelector('.share-said');
     host.querySelector('button').addEventListener('click', function () {
       copyText(url).then(function (ok) {
-        if (!ok) { window.prompt('複製這個連結來分享書架：', url); return; }
+        if (!ok) { window.prompt('複製這個連結來分享：', url); return; }
         said.textContent = '已複製連結';
         setTimeout(function () { said.textContent = ''; }, 2500);
       });
