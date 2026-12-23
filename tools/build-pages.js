@@ -231,8 +231,10 @@ function hue(text) {
   return h % 360;
 }
 
+/* A card as card() in site/app.js draws it, without its buttons. The app puts
+ * its own in place of these, from #scope-rows. */
 function bookItem(row) {
-  const title = row.title || '(無題)';
+  const title = row.title || '無題';
   /* The catalogue holds 8,190 books under more than one record, and three
    * records of 七星物語 in a row looks like a bug until you can see that
    * their ISBNs differ. They are separate editions and belong on the page;
@@ -240,17 +242,14 @@ function bookItem(row) {
   const meta = [authorsOf(row), row.publisher, row.year, row.isbn]
     .filter(Boolean).join(' · ');
   const h = hue(row.id || title);
-  const cover = row.cover
-    ? '<img src="' + esc(row.cover) + '" alt="" loading="lazy" decoding="async" width="120" height="170">'
-    : '<span class="noc" aria-hidden="true" style="background:linear-gradient(150deg,hsl(' +
-      h + ' 42% 42%),hsl(' + ((h + 38) % 360) + ' 38% 28%))"></span>';
-  return '<li class="b">' +
-    '<a href="' + esc(BookUrl.href(row)) + '">' + cover +
-    '<span class="t">' + esc(title) + '</span>' +
-    (row.subtitle ? '<span class="s">' + esc(row.subtitle) + '</span>' : '') +
-    '</a>' +
-    (meta ? '<span class="m">' + esc(meta) + '</span>' : '') +
-    '</li>';
+  return '<article class="card"><div class="cover">' +
+    '<div class="cover-fallback" style="background:linear-gradient(150deg,hsl(' +
+      h + ' 42% 42%),hsl(' + ((h + 38) % 360) + ' 38% 28%))"><div class="ft">' + esc(title) + '</div></div>' +
+    (row.cover ? '<img class="ready" src="' + esc(row.cover) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '') +
+    '</div><div class="card-body"><h3 class="card-title"><a class="card-link" href="' + esc(BookUrl.href(row)) + '">' +
+    esc(title) + '</a></h3>' +
+    (meta ? '<p class="card-meta">' + esc(meta) + '</p>' : '') +
+    '</div></article>';
 }
 
 /* /dataset/<id>/ was a page per import until 22 Dec 2026, listed in the
@@ -302,55 +301,72 @@ function jsonLd(scope, name, url) {
   });
 }
 
-function page(scope, name, siblings) {
-  const url = ORIGIN + href(scope.dir);
-  const desc = describe(scope, name);
-  const title = name + ' — 義守書店 justbooks.store';
-  const shown = Math.min(scope.rows.length, scope.total);
+/* Every page here is the app itself with its content already in it, the way the
+ * Worker writes a book into the page at /isbn/ (workers/search/page.js), so it
+ * has the same top bar and look as the rest of the site. publish-dir.sh stamps
+ * the script addresses.
+ *
+ * `parts` are [find, replacement] pairs. A piece that is no longer in
+ * index.html stops the deploy rather than publishing a page without it. */
+function appPage(shell, { title, name, desc, url, head }, parts) {
+  let html = shell;
+  const put = (find, by) => {
+    const next = html.replace(find, () => by);
+    if (next === html) throw new Error('site/index.html has changed: cannot find ' + find);
+    html = next;
+  };
+  const meta = (attr, key, value) => put(
+    new RegExp('<meta ' + attr + '="' + key + '" content="[^"]*" ?/?>'),
+    '<meta ' + attr + '="' + key + '" content="' + esc(value) + '" />');
 
-  return '<!doctype html>\n<html lang="zh-Hant-HK">\n<head>\n' +
-    '<meta charset="utf-8">\n' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-    '<title>' + esc(title) + '</title>\n' +
-    '<meta name="description" content="' + esc(desc) + '">\n' +
-    '<link rel="canonical" href="' + esc(url) + '">\n' +
-    '<link rel="stylesheet" href="/browse/scope.css">\n' +
-    '<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">\n' +
-    '<meta property="og:type" content="website">\n' +
-    '<meta property="og:site_name" content="義守書店">\n' +
-    '<meta property="og:title" content="' + esc(name) + '">\n' +
-    '<meta property="og:description" content="' + esc(desc) + '">\n' +
-    '<meta property="og:url" content="' + esc(url) + '">\n' +
-    '<script type="application/ld+json">' + jsonLd(scope, name, url) + '</script>\n' +
-    '</head>\n<body>\n' +
-    '<header><a class="home" href="/">義守書店 <small>justbooks.store</small></a>' +
-    '<a class="app" href="' + esc(appLink(scope.facet, scope.value)) + '">在目錄中開啟 →</a></header>\n' +
-    '<main>\n' +
-    '<nav class="crumbs"><a href="/">首頁</a> › <a href="/browse/">' + esc(scope.spec.label) + '</a> › ' + esc(name) + '</nav>\n' +
-    '<h1>' + esc(name) + '</h1>\n' +
-    '<p class="count">' + scope.total.toLocaleString('en-US') + ' 種書刊' +
-      (shown < scope.total ? '，以下為首 ' + shown + ' 種' : '') + '。 ' +
-      '<a href="' + esc(appLink(scope.facet, scope.value)) + '">瀏覽、搜尋及篩選全部 →</a></p>\n' +
-    '<ol class="books">\n' + scope.rows.map(bookItem).join('\n') + '\n</ol>\n' +
-    (shown < scope.total
-      ? '<p class="more"><a href="' + esc(appLink(scope.facet, scope.value)) + '">在目錄中查看其餘 ' +
-        (scope.total - shown).toLocaleString('en-US') + ' 種 →</a></p>\n'
-      : '') +
-    (siblings.length
-      ? '<nav class="sib"><h2>其他' + esc(scope.spec.label) + '</h2>\n' +
-        siblings.map((s) => '<a href="' + esc(href(s.dir)) + '">' + esc(s.name) + '</a>').join('\n') +
-        '\n<a class="all" href="/browse/">全部 ' + esc(scope.spec.label) + ' →</a></nav>\n'
-      : '') +
-    '</main>\n' +
-    '<footer><a href="/">義守書店</a> · <a href="/browse/">瀏覽全部分類</a> · ' +
-    '香港及臺灣書刊目錄</footer>\n</body>\n</html>\n';
+  put(/<title>[^<]*<\/title>/, '<title>' + esc(title) + '</title>\n    <link rel="canonical" href="' + esc(url) + '" />' + (head || ''));
+  meta('name', 'description', desc);
+  meta('property', 'og:title', name);
+  meta('property', 'og:description', desc);
+  meta('property', 'og:url', url);
+  meta('name', 'twitter:title', name);
+  meta('name', 'twitter:description', desc);
+  put('<div id="browse-view">', '<div id="browse-view" hidden>');
+  for (const [find, by] of parts) put(find, by);
+  return html;
 }
 
-/* /browse/ is the app itself with the list already in it, the way the Worker
- * writes a book into the page at /isbn/ (workers/search/page.js), so it has the
- * same top bar and look as the rest of the site. Each name links to its scope
- * page; data-filter is the same scope as a filter, which app.js opens for a
- * reader in place of it. publish-dir.sh stamps the script addresses. */
+/* JSON inside a script element: "<" could close it early. */
+const inScript = (json) => json.replace(/</g, '\\u003c');
+
+function page(shell, scope, name, siblings) {
+  const url = ORIGIN + href(scope.dir);
+  const all = esc(appLink(scope.facet, scope.value));
+  const shown = Math.min(scope.rows.length, scope.total);
+
+  const body = '<div id="scope-view">\n' +
+    '<div class="browse-head"><a class="btn to-filters" href="' + all + '">篩選</a>' +
+    '<a class="btn on" href="/browse/">瀏覽</a>' +
+    '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' +
+      (shown < scope.total ? '，以下為首 ' + shown + ' 筆' : '') + '</p></div>\n' +
+    '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>\n' +
+    '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
+    (shown < scope.total
+      ? '<p class="scope-more"><a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a></p>\n'
+      : '') +
+    (siblings.length
+      ? '<nav class="scope-near"><h2>其他' + esc(scope.spec.label) + '</h2>\n' +
+        siblings.map((s) => '<a href="' + esc(href(s.dir)) + '">' + esc(s.name) + '</a>').join('\n') +
+        '\n</nav>\n'
+      : '') +
+    '<script type="application/json" id="scope-rows">' + inScript(JSON.stringify(scope.rows)) + '</script>\n</div>';
+
+  return appPage(shell, {
+    title: name + ' — 義守書店 justbooks.store',
+    name,
+    desc: describe(scope, name),
+    url,
+    head: '\n    <script type="application/ld+json">' + inScript(jsonLd(scope, name, url)) + '</script>',
+  }, [['<div id="scope-view" hidden></div>', body]]);
+}
+
+/* Each name links to its scope page; data-filter is the same scope as a
+ * filter, which app.js opens for a reader in place of it. */
 function indexPage(shell, groups, books) {
   const total = Object.values(groups).reduce((n, g) => n + g.length, 0);
   const body = Object.entries(groups).map(([facet, list]) => {
@@ -364,62 +380,13 @@ function indexPage(shell, groups, books) {
 
   const title = '瀏覽全部分類 — 義守書店 justbooks.store';
   const desc = '義守書店的 ' + total + ' 個書刊分類：按出版者、類別、出版年份及語言瀏覽香港及臺灣書目。';
-  let html = shell;
-  // A piece that is no longer in index.html stops the deploy rather than
-  // publishing a page without its list.
-  const put = (find, by) => {
-    const next = html.replace(find, () => by);
-    if (next === html) throw new Error('site/index.html has changed: cannot find ' + find);
-    html = next;
-  };
-  const meta = (attr, name, value) => put(
-    new RegExp('<meta ' + attr + '="' + name + '" content="[^"]*" ?/?>'),
-    '<meta ' + attr + '="' + name + '" content="' + esc(value) + '" />');
-
-  put(/<title>[^<]*<\/title>/, '<title>' + title + '</title>\n    <link rel="canonical" href="' + ORIGIN + '/browse/" />');
-  meta('name', 'description', desc);
-  meta('property', 'og:title', title);
-  meta('property', 'og:description', desc);
-  meta('property', 'og:url', ORIGIN + '/browse/');
-  meta('name', 'twitter:title', title);
-  meta('name', 'twitter:description', desc);
-  put('<div id="browse-view">', '<div id="browse-view" hidden>');
-  put('<div id="scopes-view" hidden>', '<div id="scopes-view">');
-  put('<p class="count" id="scopes-count"></p>',
-    '<p class="count" id="scopes-count">共 <strong>' + books.toLocaleString('en-US') + '</strong> 筆書目</p>');
-  put('<div id="scopes"></div>', '<div id="scopes">\n<h1 class="sr-only">瀏覽全部分類</h1>\n' + body + '\n</div>');
-  return html;
+  return appPage(shell, { title, name: title, desc, url: ORIGIN + '/browse/' }, [
+    ['<div id="scopes-view" hidden>', '<div id="scopes-view">'],
+    ['<p class="count" id="scopes-count"></p>',
+      '<p class="count" id="scopes-count">共 <strong>' + books.toLocaleString('en-US') + '</strong> 筆書目</p>'],
+    ['<div id="scopes"></div>', '<div id="scopes">\n<h1 class="sr-only">瀏覽全部分類</h1>\n' + body + '\n</div>'],
+  ]);
 }
-
-const CSS = `/* Generated by tools/build-pages.js — edit there, not here. */
-:root{--bg:#f9f9f9;--fg:#131313;--dim:#6b6b6b;--line:#e2e2e2;--accent:#131313;--card:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#131313;--fg:#f9f9f9;--dim:#939393;--line:#303030;--accent:#50e3c2;--card:#1d1d1d}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.home{font-weight:700;font-size:18px;color:var(--fg);text-decoration:none}
-.home small{font-weight:400;color:var(--dim);font-size:13px}
-.app{color:var(--accent);text-decoration:none;font-size:14px;white-space:nowrap}
-main{max-width:1100px;margin:0 auto;padding:16px}
-.crumbs{font-size:13px;color:var(--dim);margin:8px 0 4px}
-.crumbs a{color:var(--dim)}
-h1{font-size:28px;margin:8px 0 4px;line-height:1.25}
-h2{font-size:17px;margin:28px 0 8px}
-.count{color:var(--dim);font-size:14px;margin:0 0 20px}
-a{color:var(--accent)}
-.books{list-style:none;margin:0;padding:0;display:grid;gap:18px 14px;grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
-.b a{display:block;text-decoration:none;color:var(--fg)}
-.b img,.b .noc{display:block;width:100%;aspect-ratio:120/170;object-fit:cover;background:var(--card);border:1px solid var(--line);border-radius:3px}
-.b .t{display:block;margin-top:6px;font-size:14px;line-height:1.35}
-.b .s{display:block;color:var(--dim);font-size:12px;line-height:1.3;margin-top:1px}
-.b .m{display:block;color:var(--dim);font-size:12px;margin-top:2px}
-.more{margin:24px 0}
-.sib{margin:36px 0 0;padding-top:16px;border-top:1px solid var(--line)}
-.sib a{display:inline-block;margin:0 12px 8px 0;font-size:14px}
-.sib .all{font-weight:600}
-footer{max-width:1100px;margin:40px auto 0;padding:16px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
-@media (max-width:420px){h1{font-size:22px}.books{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}
-`;
 
 /* ------------------------------------------------------------------ main */
 
@@ -444,7 +411,7 @@ async function main() {
   }
 
   fs.mkdirSync(path.join(DEST, 'browse'), { recursive: true });
-  fs.writeFileSync(path.join(DEST, 'browse', 'scope.css'), CSS);
+  const shell = fs.readFileSync(path.join(ROOT, 'site', 'index.html'), 'utf8');
 
   let written = 0;
   for (const s of scopes) {
@@ -458,11 +425,10 @@ async function main() {
 
     const dir = path.join(DEST, s.dir);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'index.html'), page(s, s.name, siblings));
+    fs.writeFileSync(path.join(dir, 'index.html'), page(shell, s, s.name, siblings));
     written++;
   }
 
-  const shell = fs.readFileSync(path.join(ROOT, 'site', 'index.html'), 'utf8');
   fs.writeFileSync(path.join(DEST, 'browse', 'index.html'), indexPage(shell, groups, manifest.totalBooks));
   for (const ds of manifest.datasets) {
     const dir = path.join(DEST, 'dataset', scopeSlug(ds.id));

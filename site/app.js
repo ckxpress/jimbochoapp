@@ -86,6 +86,7 @@
     sidebar: document.getElementById('sidebar'),
     browse: document.getElementById('browse-view'),
     scopes: document.getElementById('scopes-view'),
+    scope: document.getElementById('scope-view'),
     detail: document.getElementById('detail-view'),
     about: document.getElementById('about-view'),
     footer: document.getElementById('footer-text'),
@@ -423,6 +424,8 @@
     document.addEventListener('click', function (e) {
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       var a = e.target.closest && e.target.closest('a[href]');
+      // For coming back to it, as the page stays where it is.
+      if (a && thisScope && !el.scope.hidden) thisScope.at = window.scrollY;
       if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
       var inApp = BookUrl.keyIn(a.pathname) !== null || UserUrl.keyIn(a.pathname) !== null || a.pathname === SCOPES || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
       // A name under 瀏覽 links to its own page, which is what a crawler needs
@@ -433,6 +436,12 @@
         scopesAt = window.scrollY;
         openPanel(false); // it would cover the books just asked for
         go(a.dataset.filter);
+        return;
+      }
+      if (a.classList.contains('to-filters') && manifest) {
+        e.preventDefault();
+        go(a.href);
+        openPanel(true);
         return;
       }
       if (!inApp) return;
@@ -467,6 +476,11 @@
 
   var routed = null; // the address last drawn
   var SCOPES = '/browse/';
+  // The one publisher, category, year or language this file was written for, if
+  // it was. Links to another load that page, so there is never a second.
+  var thisScope = el.scope.firstElementChild
+    ? { path: location.pathname, title: document.title, at: 0, canonical: new URL(document.querySelector('link[rel="canonical"]').href).pathname }
+    : null;
   var scopesAt = 0; // how far down 瀏覽 the reader was when they picked a name
 
   /** The book the address names, or null on any other view. */
@@ -593,6 +607,9 @@
     } else if (location.pathname === SCOPES) {
       showView('scopes');
       renderScopes();
+    } else if (thisScope && location.pathname === thisScope.path) {
+      showView('scope');
+      renderScope();
     } else if (!onHome()) {
       // 404.html is this page too: see tools/publish-dir.sh.
       showView('detail');
@@ -662,10 +679,27 @@
       });
   }
 
+  /** One publisher, category, year or language: see thisScope. */
+  function renderScope() {
+    document.title = thisScope.title;
+    setCanonical(thisScope.canonical);
+    window.scrollTo(0, thisScope.at);
+    thisScope.at = 0;
+    // The page came with plain cards, for crawlers. These have the same
+    // covers and buttons as everywhere else.
+    var data = document.getElementById('scope-rows');
+    if (!data) return;
+    var grid = document.createElement('div');
+    window.BookGrid(grid)(JSON.parse(data.textContent));
+    el.scope.querySelector('.grid').replaceWith(grid);
+    data.remove();
+  }
+
   function showView(name) {
-    if (name === 'browse' && !el.scopes.hidden) window.scrollTo(0, 0);
+    if (name === 'browse' && (!el.scopes.hidden || !el.scope.hidden)) window.scrollTo(0, 0);
     el.browse.hidden = name !== 'browse';
     el.scopes.hidden = name !== 'scopes';
+    el.scope.hidden = name !== 'scope';
     el.detail.hidden = name !== 'detail';
     el.about.hidden = name !== 'about';
     el.shelf.hidden = name !== 'shelf';
