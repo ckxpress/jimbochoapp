@@ -356,6 +356,55 @@ a {
   display: none;
   grid-column: 1 / -1;
 }
+/* 篩選 | 瀏覽: which of the two is on screen. */
+.browse-head .btn.on {
+  border-color: var(--text);
+  font-weight: 600;
+}
+
+/* 瀏覽. The switch shows at every width here: there is no filter panel to
+   carry it. */
+#scopes-view {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 22px 20px 60px;
+}
+#scopes-view .browse-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+#scopes h2 {
+  margin: 28px 0 10px;
+  font: 600 17px/1.3 var(--sans);
+}
+#scopes h2 small,
+#scopes .n {
+  color: var(--text-faint);
+  font-size: 12.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+#scopes ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 260px;
+  column-gap: 28px;
+}
+#scopes li {
+  break-inside: avoid;
+  padding: 4px 0;
+  font-size: 14px;
+}
+#scopes a {
+  color: var(--text);
+  text-decoration: none;
+}
+#scopes a:hover {
+  text-decoration: underline;
+}
 
 .sidebar {
   position: sticky;

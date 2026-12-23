@@ -235,7 +235,7 @@
              in here beside the buttons; on a wide screen it stays in the
              toolbar next to the sort control, and this whole row is hidden. -->
         <div class="browse-head" id="browse-head">
-          <button class="filters-toggle btn" id="filters-toggle" type="button" aria-expanded="false">
+          <button class="filters-toggle btn on" id="filters-toggle" type="button" aria-expanded="false">
             篩選 <span class="badge" id="filters-count" hidden>0</span>
           </button>
           <a class="btn" href="/browse/">瀏覽</a>
@@ -245,10 +245,9 @@
           <div class="sidebar-head">
             <h2>篩選</h2>
             <span class="sidebar-reset">（<button class="linkish" id="clear-filters" type="button">重設</button>）</span>
-            <!-- A real path, not a hash route: /browse/ is the generated index
-                 of the scope pages, outside the app. The footer link below is
-                 what a crawler needs; this is what a reader needs, since the
-                 footer sits past the whole results grid. -->
+            <!-- A real path, not a hash route: see #scopes-view. The footer
+                 link below is what a crawler needs; this is what a reader
+                 needs, since the footer sits past the whole results grid. -->
             <a class="linkish sidebar-browse" href="/browse/">瀏覽</a>
           </div>
           <div id="facets"></div>
@@ -284,6 +283,20 @@
         </section>
       </div>
 
+      <!-- 瀏覽, at /browse/: every publisher, category, year and language with
+           a page of its own. The list is long and generated, so it is not in
+           this file: tools/build-pages.js writes /browse/index.html as a copy
+           of this page with the list in #scopes, where a crawler can read it.
+           Coming from another view, app.js takes it from there. -->
+      <div id="scopes-view" hidden>
+        <div class="browse-head">
+          <a class="btn" id="scopes-filter" href="/">篩選</a>
+          <a class="btn on" href="/browse/" aria-current="page">瀏覽</a>
+          <p class="count" id="scopes-count"></p>
+        </div>
+        <div id="scopes"></div>
+      </div>
+
       <!-- Detail view -->
       <div id="detail-view" hidden></div>
       <!-- About view -->
@@ -306,8 +319,8 @@
       <!-- app.js adds the record count and date around this link. It is here
            too so the sources stay reachable if the manifest does not load. -->
       <p id="footer-text"><a href="#/about">資料說明及來源</a></p>
-      <!-- The one link out of the app into the crawlable half of the site.
-           Without it the 550 scope pages are reachable only from sitemap.xml,
+      <!-- The one plain link to the crawlable half of the site. Without it the
+           550 scope pages are reachable only from sitemap.xml,
            which search engines treat as a hint rather than a path: a page no
            link points at is a page they are entitled to ignore. -->
       <p class="footer-browse"><a href="/browse/">瀏覽全部出版者、類別及年份</a></p>

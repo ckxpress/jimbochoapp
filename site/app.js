@@ -85,6 +85,7 @@
     empty: document.getElementById('empty'),
     sidebar: document.getElementById('sidebar'),
     browse: document.getElementById('browse-view'),
+    scopes: document.getElementById('scopes-view'),
     detail: document.getElementById('detail-view'),
     about: document.getElementById('about-view'),
     footer: document.getElementById('footer-text'),
@@ -364,11 +365,16 @@
       render();
     });
 
-    document.getElementById('filters-toggle').addEventListener('click', function (e) {
-      var open = el.sidebar.classList.toggle('open');
-      e.currentTarget.setAttribute('aria-expanded', String(open));
-      // Opening the panel is the request for its counts.
-      if (open) ensureFacets();
+    document.getElementById('filters-toggle').addEventListener('click', function () {
+      openPanel(!el.sidebar.classList.contains('open'));
+    });
+
+    // From 瀏覽 back to the books, with the panel the button is named after.
+    document.getElementById('scopes-filter').addEventListener('click', function (e) {
+      if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !manifest) return;
+      e.preventDefault();
+      go(backHref());
+      openPanel(true);
     });
 
     // Widening past 900px puts the sidebar back on screen without anyone
@@ -418,8 +424,19 @@
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       var a = e.target.closest && e.target.closest('a[href]');
       if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
-      var inApp = BookUrl.keyIn(a.pathname) !== null || UserUrl.keyIn(a.pathname) !== null || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
+      var inApp = BookUrl.keyIn(a.pathname) !== null || UserUrl.keyIn(a.pathname) !== null || a.pathname === SCOPES || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
+      // A name under 瀏覽 links to its own page, which is what a crawler needs
+      // and which lists its first few dozen books. A reader gets all of them,
+      // as a filter.
+      if (a.dataset.filter && manifest) {
+        e.preventDefault();
+        scopesAt = window.scrollY;
+        openPanel(false); // it would cover the books just asked for
+        go(a.dataset.filter);
+        return;
+      }
       if (!inApp) return;
+      if (a.pathname === SCOPES) scopesAt = 0; // only going back returns to the place
       e.preventDefault();
       go(a.href);
     });
@@ -434,13 +451,23 @@
     }
   }
 
+  /** The filter panel on a narrow screen. A wide one always shows it. */
+  function openPanel(open) {
+    el.sidebar.classList.toggle('open', open);
+    document.getElementById('filters-toggle').setAttribute('aria-expanded', String(open));
+    // Opening the panel is the request for its counts.
+    if (open) ensureFacets();
+  }
+
   /* ---------------- routing ---------------- */
 
   /* A book has a real path, /isbn/<isbn> or /isbn/na<number>, which the server can
-     answer and a search engine can list. So does a reader's public page,
-     /@<username>. Every other view is a hash on '/'. */
+     answer and a search engine can list. So do a reader's public page,
+     /@<username>, and 瀏覽, /browse/. Every other view is a hash on '/'. */
 
   var routed = null; // the address last drawn
+  var SCOPES = '/browse/';
+  var scopesAt = 0; // how far down 瀏覽 the reader was when they picked a name
 
   /** The book the address names, or null on any other view. */
   function bookKey() {
@@ -563,6 +590,9 @@
     } else if (UserUrl.keyIn(location.pathname) !== null && window.Market && Market.enabled()) {
       showView('market');
       Market.render('/u/' + UserUrl.keyIn(location.pathname), el.market);
+    } else if (location.pathname === SCOPES) {
+      showView('scopes');
+      renderScopes();
     } else if (!onHome()) {
       // 404.html is this page too: see tools/publish-dir.sh.
       showView('detail');
@@ -603,8 +633,39 @@
     return new URLSearchParams(location.hash.split('?')[1] || '').get('s');
   }
 
+  /** 瀏覽: already in the page if it was opened at /browse/, else fetched once. */
+  function renderScopes() {
+    document.title = '瀏覽全部分類 — 義守書店 justbooks.store';
+    setCanonical(SCOPES);
+    document.getElementById('scopes-filter').href = backHref();
+    var list = document.getElementById('scopes');
+    if (list.querySelector('section')) {
+      window.scrollTo(0, scopesAt);
+      return;
+    }
+    list.innerHTML = '<p class="count">載入中…</p>';
+    fetch(SCOPES)
+      .then(function (res) {
+        if (!res.ok) throw new Error('browse: ' + res.status);
+        return res.text();
+      })
+      .then(function (html) {
+        var page = new DOMParser().parseFromString(html, 'text/html');
+        // Offline, the service worker answers with the home page instead.
+        if (!page.querySelector('#scopes section')) throw new Error('browse: no list');
+        ['scopes', 'scopes-count'].forEach(function (id) {
+          document.getElementById(id).innerHTML = page.getElementById(id).innerHTML;
+        });
+      })
+      .catch(function () {
+        list.innerHTML = '<p class="count">未能載入分類，請檢查網絡連線後重新載入。</p>';
+      });
+  }
+
   function showView(name) {
+    if (name === 'browse' && !el.scopes.hidden) window.scrollTo(0, 0);
     el.browse.hidden = name !== 'browse';
+    el.scopes.hidden = name !== 'scopes';
     el.detail.hidden = name !== 'detail';
     el.about.hidden = name !== 'about';
     el.shelf.hidden = name !== 'shelf';
@@ -3315,7 +3376,7 @@
         history.replaceState(null, '', BookUrl.at(found.path));
         routed = location.href;
       }
-      setCanonical(found.path);
+      setCanonical(BookUrl.at(found.path));
 
       el.detail.innerHTML = detailHtml(book, book);
       var host = el.detail.querySelector('.detail-cover');
@@ -3354,7 +3415,7 @@
       tag.rel = 'canonical';
       document.head.appendChild(tag);
     }
-    tag.href = 'https://justbooks.store' + BookUrl.at(path);
+    tag.href = 'https://justbooks.store' + path;
   }
 
   /**
