@@ -189,7 +189,14 @@ their shelf or have a copy listed (available or reserved).
 
 ## Invite-only sign-up
 
-A new account needs an invite. Firebase will still send a sign-in email to
+A new account needs an invite. Before asking Firebase for the sign-in email,
+the site asks `POST /api/signin-check` (`{ email, invite }`); an address that
+is not a member's, with no unused invite, gets 403 and the page says the shop
+is invite only instead of sending anything. That answer reveals whether an
+address is a member's, so one connection gets 20 checks per clock hour, then
+429 (`signin_checks`).
+
+The check is a courtesy, not the lock: Firebase itself would send an email to
 anyone, but the Worker only creates a member (`users` row) for an admin, or
 for a request that carries an unused invite code in `x-invite`; anyone else
 gets 403 `invite only`, and the site signs them out with an explanation.

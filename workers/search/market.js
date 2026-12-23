@@ -82,6 +82,9 @@ export async function handleMarket(request, env, respond) {
     // Firebase token.
     if (method === 'POST' && path === '/api/airwallex/webhook') return respond(await webhook(ctx), 200, noStore);
 
+    // Asked before the sign-in email is sent, so there is no token yet.
+    if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
+
     const owned = ['me', 'books', 'copies', 'wants', 'requests', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
@@ -222,6 +225,46 @@ async function giveUsername(env, uid) {
 
 export const INVITE_ONLY = 'invite only';
 export const INVITES_EACH = 3;
+
+/* How many addresses one connection may ask about in a clock hour. The answer
+ * says whether an address is a member's, so nobody should be able to run a
+ * list through it; a person signing in needs one or two. */
+export const SIGNIN_CHECKS_HOURLY = 20;
+
+/**
+ * May this address sign in? Yes for a member, and for anyone holding an
+ * unused invite; otherwise 403, and the site says so instead of sending an
+ * email that leads nowhere. This only spares people the wait: what keeps
+ * strangers out is authenticate().
+ */
+async function signinCheck(ctx, input) {
+  const { env, request } = ctx;
+  if (String(env.OPEN_SIGNUP || '') === '1') return { ok: true };
+  const email = String(input.email || '').trim().slice(0, 320);
+  if (!email) throw new HttpError(400, 'email is required');
+
+  const hour = nowIso().slice(0, 13);
+  await env.DB.prepare('DELETE FROM signin_checks WHERE hour < ?').bind(hour).run();
+  const n = await env.DB.prepare(
+    'INSERT INTO signin_checks (ip, hour, n) VALUES (?, ?, 1) ON CONFLICT (ip, hour) DO UPDATE SET n = n + 1 RETURNING n'
+  ).bind(network(request.headers.get('cf-connecting-ip') || ''), hour).first('n');
+  if (n > SIGNIN_CHECKS_HOURLY) throw new HttpError(429, 'too many sign-in attempts');
+
+  if (await env.DB.prepare('SELECT 1 AS yes FROM users WHERE email = ? COLLATE NOCASE').bind(email).first()) return { ok: true };
+  const code = String(input.invite || '').trim().slice(0, 40);
+  const invite = code && await env.DB.prepare('SELECT used_by FROM invites WHERE code = ?').bind(code).first();
+  if (invite && !invite.used_by) return { ok: true };
+  throw new HttpError(403, INVITE_ONLY + (invite ? ': this invite has been used' : code ? ': no such invite' : ''));
+}
+
+/** An IPv4 address as it is; an IPv6 one as its /64, since one home or phone
+ * has a whole /64 to pick addresses from. */
+function network(ip) {
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('::').map((s) => s.split(':').filter(Boolean));
+  const gap = Math.max(0, 8 - head.length - (tail || []).length);
+  return [...head, ...Array(gap).fill('0'), ...(tail || [])].slice(0, 4).join(':') + '::/64';
+}
 
 /* ------------------------------------------------------------------ invites */
 
