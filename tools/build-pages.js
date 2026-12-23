@@ -346,7 +346,7 @@ function page(scope, name, siblings) {
     '香港及臺灣書刊目錄</footer>\n</body>\n</html>\n';
 }
 
-function indexPage(groups) {
+function indexPage(groups, books) {
   const total = Object.values(groups).reduce((n, g) => n + g.length, 0);
   const body = Object.entries(groups).map(([facet, list]) => {
     const spec = FACETS[facet];
@@ -370,7 +370,7 @@ function indexPage(groups) {
     '<header><a class="home" href="/">義守書店 <small>justbooks.store</small></a>' +
     '<a class="app" href="/">在目錄中開啟 →</a></header>\n' +
     '<main class="browse">\n<nav class="crumbs"><a href="/">首頁</a> › 瀏覽</nav>\n' +
-    '<h1>瀏覽全部分類</h1>\n<p class="count">' + total + ' 個分類頁。</p>\n' +
+    '<h1>瀏覽全部分類</h1>\n<p class="count">共 ' + books.toLocaleString('en-US') + ' 筆書目，' + total + ' 個分類頁。</p>\n' +
     body + '\n</main>\n' +
     '<footer><a href="/">義守書店</a> · 香港及臺灣書刊目錄</footer>\n</body>\n</html>\n';
 }
@@ -450,7 +450,7 @@ async function main() {
     written++;
   }
 
-  fs.writeFileSync(path.join(DEST, 'browse', 'index.html'), indexPage(groups));
+  fs.writeFileSync(path.join(DEST, 'browse', 'index.html'), indexPage(groups, manifest.totalBooks));
   for (const ds of manifest.datasets) {
     const dir = path.join(DEST, 'dataset', scopeSlug(ds.id));
     fs.mkdirSync(dir, { recursive: true });

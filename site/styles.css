@@ -136,37 +136,22 @@ a {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  text-decoration: none;
+  min-height: 44px;
+  color: var(--text);
   flex: 0 0 auto;
 }
-.brand-mark {
-  /* Same height as the search box, at every width. */
+.brand svg {
+  display: block;
+  fill: currentColor;
+}
+.brand-name {
+  height: 32px;
+  aspect-ratio: 1490 / 368;
+}
+.brand .brand-name-square {
+  display: none;
   width: 44px;
   height: 44px;
-  border-radius: 10px;
-  display: block;
-  flex: 0 0 auto;
-}
-/* The logo is black with a white 義; on a dark page it reads as a hole, so
-   it flips to white with a black 義. Pure black and white, so invert is exact. */
-:root[data-theme='dark'] .brand-mark { filter: invert(1); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .brand-mark { filter: invert(1); }
-}
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-.brand-text strong {
-  font-family: var(--serif);
-  font-size: 17px;
-  letter-spacing: -0.01em;
-}
-.brand-text small {
-  color: var(--text-faint);
-  font-size: 11.5px;
 }
 
 .search {
@@ -1103,21 +1088,16 @@ a.tag-link:focus-visible {
     flex-wrap: wrap;
     gap: 10px;
   }
-  /* The mark alone, left of the search box — small enough to cost nothing
-     and it gives the header back its way home. The wordmark and the counts
-     stay gone; the counts are in the row under 篩選 instead. */
   .brand {
     display: flex;
     order: 1;
     flex: 0 0 auto;
     margin-right: 0;
   }
-  /* The mark is 44px from the base rule — the same height as the search
+  /* The name is 44px tall from the base rule — the same height as the search
      box, which is pinned here rather than left to its padding so the two
-     match exactly. Stretching the mark to the flex line instead is
-     circular: the item that defines a line's cross size cannot also be
-     sized from it. 44px is also the minimum comfortable tap target, which
-     matters because the mark is the only way home on a narrow screen. */
+     match exactly. 44px is also the minimum comfortable tap target, which
+     matters because the name is the only way home. */
   .search input {
     height: 44px;
     padding-top: 0;
@@ -1126,9 +1106,6 @@ a.tag-link:focus-visible {
   }
   .search-icon {
     left: 11px;
-  }
-  .brand-text {
-    display: none;
   }
   .search {
     order: 2;
@@ -1197,11 +1174,17 @@ a.tag-link:focus-visible {
     grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
     gap: 20px 14px;
   }
+  .brand .brand-name {
+    display: none;
+  }
+  .brand .brand-name-square {
+    display: block;
+  }
   .hint {
     display: none;
   }
   /* The ⌨ hint is gone here, so stop reserving its room — the search box
-     is narrow enough already with the mark and the controls beside it. */
+     is narrow enough already with the name and the controls beside it. */
   .search input {
     padding-right: 14px;
   }
@@ -1633,13 +1616,6 @@ a.tag-link:focus-visible {
 @media (display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay) {
   .install-nudge {
     display: none !important;
-  }
-  /* The OS already shows the name — on the home screen, in the app
-     switcher, in the window title — so the wordmark and counts are
-     clutter. The mark stays: in an installed window there is no browser
-     UI, so it is the only way back to the catalogue. */
-  .brand-text {
-    display: none;
   }
   .topbar {
     padding-top: env(safe-area-inset-top);
