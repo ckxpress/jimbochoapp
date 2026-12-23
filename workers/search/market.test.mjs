@@ -895,48 +895,52 @@ env.OPEN_SIGNUP = '';
 
 /* ------------------------------------------------ reading a photo */
 {
-  const { booksIn, DAILY_PHOTOS } = await import('./recognize.js');
+  const { photoIn, DAILY_PHOTOS } = await import('./recognize.js');
   const image = '/9j/' + 'A'.repeat(200);
   const says = (content) => ({ choices: [{ message: { content } }] });
   const book = { title: ' 香港  文學史 ', subtitle: '', author: '陳國球', publisher: '商務', volume: '', isbn: '' };
   env.OPEN_SIGNUP = '1';
   const member = await token('u-photo', 'photo@example.com');
-  const read = (kind, tok, img) => call('POST', '/api/recognize', tok, { kind, image: img || image });
+  const read = (tok, img) => call('POST', '/api/recognize', tok, { image: img || image });
+  const seen = (kind) => says(JSON.stringify({ kind, books: [book, book] }));
 
-  let r = await read('cover', member);
+  let r = await read(member);
   check('without the binding it says so', r.status === 503, r);
   let asked = null;
-  env.AI = { run: async (model, req) => { asked = { model, req }; return says(JSON.stringify({ books: [book, book] })); } };
-  check('signed out is refused', (await read('cover')).status === 401);
-  check('an unknown kind is refused', (await read('selfie', member)).status === 400);
-  check('something not a JPEG is refused', (await read('cover', member, 'iVBORw0KGgo=')).status === 400);
+  env.AI = { run: async (model, req) => { asked = { model, req }; return seen('cover'); } };
+  check('signed out is refused', (await read()).status === 401);
+  check('something not a JPEG is refused', (await read(member, 'iVBORw0KGgo=')).status === 400);
   check('nothing was asked of the model for those', asked === null);
-  r = await read('cover', member);
-  check('a cover is one book, tidied', r.status === 200 && r.json.books.length === 1 && r.json.books[0].title === '香港 文學史', r.json);
+  r = await read(member);
+  check('a cover is one book, tidied', r.status === 200 && r.json.kind === 'cover' && r.json.books.length === 1 && r.json.books[0].title === '香港 文學史', r.json);
   check('the photo goes in as an image', asked.req.messages[0].content[0].image_url.url === 'data:image/jpeg;base64,' + image);
-  r = await read('spine', member);
-  check('a shelf is all of them, and counts down', r.json.books.length === 2 && r.json.left === DAILY_PHOTOS - 2, r.json);
+  env.AI.run = async () => seen('spine');
+  r = await read(member);
+  check('a shelf is all of them, and counts down', r.json.kind === 'spine' && r.json.books.length === 2 && r.json.left === DAILY_PHOTOS - 2, r.json);
 
   env.AI.run = async () => { throw new Error('secret upstream detail'); };
-  r = await read('spine', member);
+  r = await read(member);
   check('a model error is a plain 502', r.status === 502 && !/secret/.test(r.json.error), r);
   env.AI.run = async () => says('Sorry, I cannot see any books.');
-  check('so is an answer that is not JSON', (await read('spine', member)).status === 502);
+  check('so is an answer that is not JSON', (await read(member)).status === 502);
 
   db.prepare('UPDATE photo_reads SET n = ? WHERE uid = ?').run(DAILY_PHOTOS, 'u-photo');
   env.AI.run = async () => { throw new Error('should not be reached'); };
-  check('the day has a limit', (await read('spine', member)).status === 429);
+  check('the day has a limit', (await read(member)).status === 429);
   env.AI.run = async () => says('{"books": []}');
   db.prepare("INSERT INTO photo_reads VALUES ('admin-k', date('now'), 9999)").run();
-  r = await read('spine', await token('admin-k', 'k@example.com'));
+  r = await read(await token('admin-k', 'k@example.com'));
   check('but not for an admin', r.status === 200 && r.json.left === null, r);
   db.prepare("UPDATE users SET status = 'suspended' WHERE uid = 'u-photo'").run();
-  check('a suspended member is refused', (await read('spine', member)).status === 403);
+  check('a suspended member is refused', (await read(member)).status === 403);
 
-  const cut = '```json\n{"books": [' + JSON.stringify(book) + ', {"title": "活';
-  check('a shelf cut short keeps the whole ones', booksIn(says(cut)).length === 1, booksIn(says(cut)));
-  check('an answer already parsed', booksIn({ response: { books: [book] } }).length === 1);
-  check('entries with nothing to go on are dropped', booksIn(says('{"books":[{"title":"","isbn":""},null]}')).length === 0);
+  const cut = '```json\n{"kind": "spine", "books": [' + JSON.stringify(book) + ', {"title": "活';
+  const kept = photoIn(says(cut));
+  check('a shelf cut short keeps its kind and the whole books', kept.kind === 'spine' && kept.books.length === 1, kept);
+  check('an answer already parsed', photoIn({ response: { kind: 'back', books: [book] } }).kind === 'back');
+  check('without a kind, several books are a shelf', photoIn(says(JSON.stringify({ books: [book, book] }))).books.length === 2);
+  check('and one is a cover', photoIn(says(JSON.stringify({ kind: 'selfie', books: [book] }))).kind === 'cover');
+  check('entries with nothing to go on are dropped', photoIn(says('{"books":[{"title":"","isbn":""},null]}')).books.length === 0);
   delete env.AI;
   env.OPEN_SIGNUP = '';
 }

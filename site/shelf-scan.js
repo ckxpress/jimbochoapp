@@ -10,10 +10,10 @@
  *      the browser's own BarcodeDetector where there is one and by ean13.js
  *      where there is not (every browser on an iPhone).
  *
- *   2. The photo sent to /api/recognize, where a vision model reads titles,
- *      authors and publishers off spines or a cover. This is what the page
- *      offers first. It needs a signed-in member, because each photo costs
- *      money.
+ *   2. The photo sent to /api/recognize, where a vision model says whether it
+ *      shows spines, a cover or a back, and reads titles, authors and
+ *      publishers off it. This is what happens when there is no barcode. It
+ *      needs a signed-in member, because each photo costs money.
  *
  *   3. Spine segmentation. The photo is cut into spines on the device
  *      (spine-split.js), and the reader types the two or three characters
@@ -22,7 +22,7 @@
  *      reader who would rather not send a photo of their home anywhere.
  *
  * 2 is the only one in which the photo leaves the device, and the page says
- * so before a photo is taken. It is not kept.
+ * so while the photo is being read. It is not kept.
  */
 
 (function () {
