@@ -1430,9 +1430,9 @@
     return call('DELETE', '/api/me/shelf/' + encodeURIComponent(id));
   }
 
-  /** The books a vision model reads in a photo: workers/search/recognize.js. */
-  function recognize(kind, jpeg) {
-    return call('POST', '/api/recognize', { kind: kind, image: jpeg });
+  /** What a vision model sees in a photo, and the books it reads there: workers/search/recognize.js. */
+  function recognize(jpeg) {
+    return call('POST', '/api/recognize', { image: jpeg });
   }
 
   window.Market = {

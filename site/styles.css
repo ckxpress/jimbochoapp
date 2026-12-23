@@ -1814,55 +1814,15 @@ a.tag-link:focus-visible {
   max-width: 52ch;
   margin: 0 0 20px;
 }
-/* 書脊, 封面, 封底: the three photos worth taking. */
-.scan-kinds {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  max-width: 960px;
-}
-.scan-kind {
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-elev);
-  padding: 20px;
-}
-.scan-kind svg {
-  width: 44px;
-  height: 44px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.scan-kind h2 {
-  font-family: var(--serif);
-  font-size: 21px;
-  margin: 10px 0 4px;
-}
-.scan-kind p {
-  color: var(--text-soft);
-  font-size: 14px;
-  margin: 0 0 16px;
-}
-.scan-kind-go {
+.scan-go {
   display: flex;
   gap: 8px;
-}
-.scan-kind-go .btn {
-  position: relative; /* holds the hidden input, so focusing it scrolls nowhere */
-  cursor: pointer;
-}
-.scan-kind-go .btn:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  margin: 0 0 16px;
 }
 /* A computer's file dialog ignores `capture`, so one button is enough. */
 @media (hover: hover) and (pointer: fine) {
-  .scan-camera {
+  .scan-camera,
+  .shelf-album {
     display: none;
   }
 }
@@ -1882,6 +1842,9 @@ button.backlink {
 }
 .scan-which .scan-field {
   margin-top: 20px;
+}
+#scan-by-hand {
+  margin-top: 14px;
 }
 a.scan-cand {
   text-decoration: none;
@@ -2183,41 +2146,9 @@ a.scan-cand {
   color: var(--accent-ink);
 }
 
-.scan-exact {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-  margin: 0 0 14px;
-  background: var(--bg-elev);
-}
-.scan-exact > p {
-  margin: 0 0 8px;
-  font-size: 13.5px;
-  color: var(--text-soft);
-}
-
 @media (max-width: 720px) {
   .scan {
     padding: 16px 16px 80px;
-  }
-  .scan-kinds {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* The icon stands beside the words, so all three fit on one screen. */
-  .scan-kind {
-    grid-template-columns: 44px minmax(0, 1fr);
-    grid-template-rows: none;
-    column-gap: 14px;
-    padding: 16px;
-  }
-  .scan-kind svg {
-    grid-row: 1 / 4;
-  }
-  .scan-kind h2 {
-    margin-top: 0;
-  }
-  .scan-kind p {
-    margin-bottom: 12px;
   }
   /* The big strip and the question stack, and the strip lies down: a
      360px-tall image above the keyboard leaves nothing to type into. */
