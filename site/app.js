@@ -87,7 +87,6 @@
     browse: document.getElementById('browse-view'),
     detail: document.getElementById('detail-view'),
     about: document.getElementById('about-view'),
-    brandSub: document.getElementById('brand-sub'),
     footer: document.getElementById('footer-text'),
     filtersCount: document.getElementById('filters-count'),
     sentinel: document.getElementById('sentinel'),
@@ -217,7 +216,6 @@
         Shelf.load();
       })
       .then(function () {
-        el.brandSub.textContent = fmt(totalBooks) + ' 筆書目';
         route();
         endSplash();
       })
@@ -229,7 +227,6 @@
           '<h3>未能載入資料</h3><p>' +
           escapeHtml(err.message) +
           '</p><p>請在專案資料夾執行 <code>npm run import</code>，然後重新載入。</p>';
-        el.brandSub.textContent = '沒有資料';
         endSplash();
       });
   }
