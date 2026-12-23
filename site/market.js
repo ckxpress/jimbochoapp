@@ -608,7 +608,7 @@
           '<h2 class="section-title">書架</h2>' +
           '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
           ' 在個人主頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
-          '<p class="mk-faint">其他人只會看到有甚麼書，看不到你記下的標價。關閉後，你上架的書仍會顯示。</p>' +
+          '<p class="mk-faint">其他人會看到你有甚麼書。關閉後，你上架的書仍會顯示。</p>' +
           '<h2 class="section-title">外觀</h2>' +
           '<div class="mk-theme" id="mk-theme" role="radiogroup" aria-label="外觀">' +
           [['', '跟隨裝置'], ['light', '淺色'], ['dark', '深色']].map(function (t) {
@@ -1313,7 +1313,7 @@
     } catch (e) { return null; }
   }
 
-  /** Opens a book's page with the listing form ready, at this price. */
+  /** Opens a book's page with the listing form ready, with any price noted before. */
   function openListing(bookId, askingPrice) {
     keepDraft(bookId, { price: typeof askingPrice === 'number' ? askingPrice : null });
     Nav.go(BookUrl.href({ id: bookId }));
