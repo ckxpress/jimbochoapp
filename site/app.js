@@ -4750,7 +4750,7 @@
           '</div>' +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
-              '書架上的書不會自動上架；要賣或送出，請按書下面的「上架出售」，到時才需要填價錢。</p>' +
+              '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
               '<p class="shelf-note" id="shelf-public" hidden></p>'
             : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
       );
@@ -4799,7 +4799,7 @@
     return wrap;
   }
 
-  /** 「上架出售」 under a book on the reader's own shelf; its form asks the price. */
+  /** 「放售」 under a book on the reader's own shelf; its form asks the price. */
   function sellTag(row) {
     if (!canList()) return null;
     var wrap = document.createElement('div');
@@ -4807,7 +4807,7 @@
     var list = document.createElement('button');
     list.type = 'button';
     list.className = 'price-edit';
-    list.textContent = '上架出售';
+    list.textContent = '放售';
     list.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
