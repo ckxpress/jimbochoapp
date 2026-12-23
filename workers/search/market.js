@@ -1255,7 +1255,7 @@ async function getRequest(ctx, id) {
 
 async function myRequests(ctx) {
   const res = await ctx.env.DB.prepare(
-    'SELECT r.*, b.title_display AS title, ub.name AS buyer_name, us.name AS seller_name,' +
+    'SELECT r.*, b.title_display AS title, b.isbn, b.cover, ub.name AS buyer_name, us.name AS seller_name,' +
     ' (SELECT body FROM messages m WHERE m.request_id = r.id ORDER BY created_at DESC LIMIT 1) AS last_message' +
     ' FROM requests r LEFT JOIN books b ON b.id = r.book_id' +
     ' LEFT JOIN users ub ON ub.uid = r.buyer_uid LEFT JOIN users us ON us.uid = r.seller_uid' +
