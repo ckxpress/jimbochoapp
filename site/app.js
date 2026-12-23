@@ -2635,13 +2635,6 @@
 
     a.appendChild(coverEl(row));
 
-    // One control per card: the grid gets it over the cover, the list gets the
-    // labelled one beside the text, where the thumbnail is too small for it.
-    // It hangs off the card rather than the cover, because the cover picks up
-    // a transform on hover, and a transform traps z-index in its own stacking
-    // context — which put the button under the card's click overlay.
-    if (state.view !== 'list') a.appendChild(ownButton(row.id, 'icon', row));
-
     var body = document.createElement('div');
     body.className = 'card-body';
 
@@ -2669,7 +2662,18 @@
       body.appendChild(sub);
     }
 
-    body.appendChild(metaLine(row, terms));
+    // One control per card: the grid gets the round one at the end of the
+    // author and publisher lines, so nothing covers the cover; the list gets
+    // the labelled one under the text.
+    if (state.view === 'list') {
+      body.appendChild(metaLine(row, terms));
+    } else {
+      var foot = document.createElement('div');
+      foot.className = 'card-foot';
+      foot.appendChild(metaLine(row, terms));
+      foot.appendChild(ownButton(row.id, 'icon', row));
+      body.appendChild(foot);
+    }
 
     if (state.view === 'list') {
       var tags = document.createElement('div');
@@ -2698,10 +2702,8 @@
   /**
    * The own/not-own control.
    *
-   * `mode` is 'icon' on a cover in the grid, 'inline' beside a row in the
-   * list, and 'long' on a book page. The grid gets it on the cover because
-   * below the text it sat at the bottom of a card, after the publisher line,
-   * where nobody found it.
+   * `mode` is 'icon' under a cover in the grid, 'inline' beside a row in the
+   * list, and 'long' on a book page.
    */
   /* `ids`, on a book page, are all the records the page combines: the book is
      on the shelf if any of them is, and taking it off takes off those. */

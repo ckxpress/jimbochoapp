@@ -1290,13 +1290,22 @@ a.tag-link:focus-visible {
 
 /* ---------- bookshelf ---------- */
 
-/* On the cover, not under the text: always in the same place, and it does not
-   move when a title or publisher line runs long. */
+/* At the right end of the author and publisher lines, level with the last of
+   them. Never on the cover: covers are shown clean. */
+.card-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+/* One line more than elsewhere, for the width the button takes. */
+.card-foot .card-meta {
+  flex: 1 1 auto;
+  align-self: flex-start; /* a lone author line stays under the title */
+  min-width: 0;
+  -webkit-line-clamp: 3;
+}
 .own-icon {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  z-index: 3;
+  flex: none;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1305,17 +1314,22 @@ a.tag-link:focus-visible {
   justify-content: center;
   font-size: 15px;
   line-height: 1;
-  color: #fff;
-  background: rgba(19, 19, 19, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  color: var(--text-soft);
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
   cursor: pointer;
-  backdrop-filter: blur(3px);
-  transition: transform 0.12s ease, background 0.12s ease;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+/* Fingers get a 44px target without a bigger circle. */
+.own-icon::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 .own-icon:hover {
-  transform: scale(1.08);
-  background: rgba(19, 19, 19, 0.85);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
 }
 .own-icon.owned,
 .own-icon.owned:hover {
