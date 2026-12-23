@@ -28,7 +28,7 @@ export { COLUMNS, findBook, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-23g';
+const VERSION = '2026-12-23h';
 
 const PAGE_MAX = 60;
 
@@ -171,6 +171,14 @@ export default {
       try {
         const after = clampInt(url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER);
         return json(await listNumbers(env, after), 200, { 'cache-control': 'no-store' });
+      } catch (err) {
+        return json({ error: String(err && err.message || err), v: VERSION }, 500);
+      }
+    }
+    if (url.pathname === '/api/facet-counts') {
+      try {
+        const after = clampInt(url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER);
+        return json(await listFacetCounts(env, after), 200, { 'cache-control': 'public, max-age=300' });
       } catch (err) {
         return json({ error: String(err && err.message || err), v: VERSION }, 500);
       }
@@ -432,6 +440,21 @@ export async function page(env, where, sort, limit, offset) {
     ' ORDER BY ' + order(sort, !!where.match) + ' LIMIT ? OFFSET ?';
   const res = await env.DB.prepare(sql).bind(...where.params, limit, offset).all();
   return res.results || [];
+}
+
+const COUNTS_PAGE = 20000;
+
+/** Every precomputed count, a page at a time, for the site build to print the
+ * same totals search does: books that live only in D1 are in no file it has. */
+export async function listFacetCounts(env, after) {
+  const res = await env.DB.prepare(
+    'SELECT rowid AS at, scope, facet, value, n FROM facet_counts WHERE rowid > ? ORDER BY rowid LIMIT ' + COUNTS_PAGE
+  ).bind(after).all();
+  const rows = res.results || [];
+  return {
+    counts: rows.map((r) => [r.scope, r.facet, r.value, r.n]),
+    next: rows.length === COUNTS_PAGE ? rows[rows.length - 1].at : null,
+  };
 }
 
 /**

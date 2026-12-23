@@ -70,7 +70,7 @@ BOOK_PAGES=$BOOK_PAGES node tools/build-pages.js "$DEST"
   exit 1
 }
 
-node tools/publish-manifest.js > "$DEST/data/manifest.json"
+node tools/publish-manifest.js "$DEST/data/firstpage.json" > "$DEST/data/manifest.json"
 
 # Jekyll would otherwise ignore files beginning with an underscore.
 touch "$DEST/.nojekyll"

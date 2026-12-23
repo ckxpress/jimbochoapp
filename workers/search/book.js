@@ -3,6 +3,8 @@
  * site/book-url.js; this is the part that needs the database.
  */
 import BookUrl from '../../site/book-url.js';
+import Outside from '../../tools/d1/outside.js';
+import { normalize as N } from './record.js';
 
 export const COLUMNS =
   'b.id, b.dataset, b.title, b.parallel_title, b.subtitle, b.authors, b.publisher,' +
@@ -141,14 +143,16 @@ export async function findBook(env, key) {
 
   return {
     row: BookUrl.combine(mine),
-    ...(await details(env, mine[0].id)),
+    ...(await details(env, mine[0])),
     path: pathOf(at),
     same: mine,
     siblings: others.map((r) => ({ ...r, path: pathOf(books.findIndex((b) => b[0] === r)) })),
   };
 }
 
-async function details(env, id) {
+async function details(env, row) {
+  const id = row.id;
+  if (row.dataset === Outside.DATASET) return { doc: null, full: outsideRecord(row) };
   if (id.startsWith('community:')) {
     const d = await all(env, "SELECT doc FROM community_docs WHERE id = ? AND status = 'live'", [id]);
     return { doc: null, full: d.length ? JSON.parse(d[0].doc) : null };
@@ -160,4 +164,28 @@ async function details(env, id) {
     if (missingTable(err)) return { doc: null };
     throw err;
   }
+}
+
+/** An Open Library title is only its row: there is no more to keep of it. */
+function outsideRecord(row) {
+  const rec = {
+    id: row.id,
+    dataset: row.dataset,
+    title: row.title,
+    subtitle: row.subtitle || '',
+    parallelTitle: '',
+    authors: (row.authors || '').split(', ').filter(Boolean).map((name) => ({ name })),
+    publisher: row.publisher || '',
+    year: row.year,
+    series: null,
+    classification: '',
+    notes: '',
+    isbn: row.isbn,
+    isbns: N.parseIsbns(row.isbn),
+    language: row.language,
+    openlibrary: row.id.slice(Outside.DATASET.length + 1),
+  };
+  // No description: the generated one would say it was published in Hong Kong.
+  rec.copyright = N.buildCopyright(rec);
+  return rec;
 }

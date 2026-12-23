@@ -1,0 +1,124 @@
+# Adds the most read English books on Open Library to search, or takes them out.
+#
+# Run by hand from the Actions tab. "plan", the default, writes nothing to the
+# live database: it picks the books, and the run's summary shows how many would
+# be added, how much they would take up, and a sample. "load" adds them, most
+# read first, and "remove" takes out all but those a member has on a shelf, for
+# sale, on a wish list or in an order. A load that fails is continued by running
+# it again.
+#
+# The books live only in D1 (tools/d1/outside.js): nothing is committed, and
+# the weekly rebuild leaves them alone. The first run of a month downloads about
+# 15 GB from the Internet Archive; the pick is then kept for the next run.
+#
+# Needs the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets rebuild.yml
+# uses.
+name: English titles
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'plan writes nothing; load and remove change the live database'
+        type: choice
+        options: [plan, load, remove]
+        default: plan
+      how_many:
+        description: 'English titles to have in the catalogue in the end'
+        default: '500000'
+
+permissions:
+  contents: read
+  actions: write   # to republish the site afterwards, for its totals
+
+# Shared with rebuild.yml, which reads and writes the same tables.
+concurrency:
+  group: catalogue
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  ACTION: ${{ inputs.action }}
+  HOW_MANY: ${{ inputs.how_many }}
+
+jobs:
+  english:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check the inputs
+        run: |
+          case "$HOW_MANY" in ''|*[!0-9]*) echo "how_many must be a number" >&2; exit 1 ;; esac
+          [ "$HOW_MANY" -le 1000000 ] || { echo "how_many is past a million" >&2; exit 1; }
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "no CLOUDFLARE_API_TOKEN secret" >&2; exit 1; }
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install sqlite3
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3
+
+      - name: Find the newest dumps
+        id: dumps
+        if: inputs.action != 'remove'
+        run: echo "date=$(sh tools/open-library/fetch.sh --latest)" >> "$GITHUB_OUTPUT"
+
+      - name: The pick of an earlier run
+        id: pick
+        if: inputs.action != 'remove'
+        uses: actions/cache@v6
+        with:
+          path: build/open-library/books.ndjson
+          key: english-${{ steps.dumps.outputs.date }}-${{ inputs.how_many }}-${{ hashFiles('tools/open-library/select.mjs', 'workers/search/lookup.js', 'site/ean13.js') }}
+
+      - name: Pick the most read books
+        if: inputs.action != 'remove' && steps.pick.outputs.cache-hit != 'true'
+        run: |
+          # The runner's own toolchains take the room the dumps need.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          mkdir -p build/open-library
+          sh tools/open-library/fetch.sh /tmp/dumps '${{ steps.dumps.outputs.date }}'
+          node --max-old-space-size=12000 tools/open-library/select.mjs /tmp/dumps build/open-library/books.ndjson "$HOW_MANY"
+          rm -rf /tmp/dumps
+
+      - name: Plan
+        id: plan
+        run: |
+          set -o pipefail
+          if [ "$ACTION" = remove ]; then set -- --remove; else set -- build/open-library/books.ndjson "$HOW_MANY"; fi
+          node --max-old-space-size=8000 tools/open-library/load.mjs jimbocho-search "$@" | tee /tmp/plan.txt
+          {
+            echo "### English titles: $ACTION"
+            echo
+            echo '```'
+            cat /tmp/plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ACTION" = plan ]; then
+            echo "> Nothing was written. Run it again with **load** to add them." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Write to D1
+        if: inputs.action != 'plan'
+        run: sh tools/d1/sync.sh jimbocho-search
+
+      # Also after a write that stopped halfway, so that the totals fit what is
+      # there. The database file is the one the last rebuild put in both places.
+      - name: Update the counts
+        if: always() && inputs.action != 'plan' && steps.plan.outcome == 'success'
+        run: |
+          url=$(node -p 'require("./site/data/manifest.json").db.url')
+          curl -fsS --retry 5 -o site/data/books.db "$url"
+          node --max-old-space-size=8000 tools/d1/sync.js jimbocho-search --facets
+          sh tools/d1/sync.sh jimbocho-search
+          echo "> Written, and the totals updated." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Republish the site with the new totals
+        if: inputs.action != 'plan'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main

@@ -4,8 +4,8 @@
  *   GET /api/lookup?isbn=9780143127741
  *   GET /api/lookup?title=…&author=…&publisher=…
  *
- * Millions of English books are in print and members hold very few of them,
- * so none are loaded in advance. The site asks here when a member has one, and
+ * The most read ones are loaded in advance (tools/open-library); millions more
+ * are in print. The site asks here when a member has one of those, and
  * once they have checked the details it is added like any other new book
  * (POST /api/books). Nothing enters the catalogue from here by itself.
  *
@@ -123,9 +123,7 @@ async function byTitle(get, title, author, publisher) {
   // Its graphic edition or a volume of it comes after the book itself.
   const sameTitle = (b) => (fold(b.title) === fold(title) ? 1 : 0);
   return editions
-    .filter((e) => !/audio|cd|cassette|kindle|e-?book|electronic/i.test(e.physical_format || '') &&
-      (!e.languages || !e.languages.length || e.languages.some((l) => l.key === '/languages/eng')) &&
-      alike(e.title, title))
+    .filter((e) => isPrintedEnglish(e) && alike(e.title, title))
     .map((e) => tidy({
       key: e.key,
       title: e.title,
@@ -133,15 +131,23 @@ async function byTitle(get, title, author, publisher) {
       authors: work.author_name,
       publisher: (e.publishers || [])[0],
       date: e.publish_date,
-      isbn: [].concat(e.isbn_13 || [], e.isbn_10 || []).map(Ean13.isbnFrom).find(Boolean),
+      isbn: isbnsOf(e).find(Boolean),
     }))
     .filter((b) => b && Ean13.isEnglish(b.isbn) && !seen.has(b.isbn) && seen.add(b.isbn))
     .sort((a, b) => sameTitle(b) - sameTitle(a) || sameName(b.publisher, wanted) - sameName(a.publisher, wanted) || (b.year || 0) - (a.year || 0))
     .slice(0, MAX_EDITIONS);
 }
 
+/** An Open Library edition on paper, and in English as far as it says. */
+export function isPrintedEnglish(e) {
+  return !/audio|cd|cassette|kindle|e-?book|electronic/i.test(e.physical_format || '') &&
+    (!e.languages || !e.languages.length || e.languages.some((l) => l.key === '/languages/eng'));
+}
+
+export const isbnsOf = (e) => [].concat(e.isbn_13 || [], e.isbn_10 || []).map(Ean13.isbnFrom);
+
 /** In the words of the new-book form, or null for a record with no real title. */
-function tidy({ key, title, subtitle, authors, publisher, date, isbn }) {
+export function tidy({ key, title, subtitle, authors, publisher, date, isbn }) {
   title = clean(title).slice(0, 300);
   if (!title || /^untitled\b/i.test(title)) return null;
   const said = Number((/\b(1[4-9]\d\d|20\d\d)\b/.exec(date || '') || [])[1]) || null;

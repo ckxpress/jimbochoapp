@@ -33,6 +33,8 @@ on:
       - 'workers/**'
       - 'tools/d1/marketplace.sql'
       - 'tools/d1/book-numbers.sql'
+      - 'tools/d1/outside.js'
+      - 'site/schema.js'
       # Bundled into the Worker: a change to either changes what it runs.
       - 'site/data/sf-points.json'
       - 'site/sf-points.js'
@@ -48,6 +50,8 @@ on:
     paths:
       - 'workers/**'
       - 'tools/d1/**'
+      - 'tools/open-library/**'
+      - 'site/schema.js'
       - 'site/data/sf-points.json'
       - 'site/sf-points.js'
       - 'site/book-url.js'
@@ -79,6 +83,7 @@ jobs:
           npm run test:market
           npm run test:books
           npm run test:sf
+          npm run test:english
 
       - name: Apply marketplace tables and deploy
         if: github.event_name != 'pull_request'

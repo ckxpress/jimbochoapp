@@ -70,9 +70,9 @@ function makeReader(options) {
    * Every row of `books`, in rowid order, handed to `onPage` a page at a
    * time. Returns the rows read and the highest rowid seen — the latter is
    * where new rows have to start, since an existing row keeps the rowid D1
-   * gave it.
+   * gave it. `below` stops short of that rowid.
    */
-  function pageBooks(columns, onPage) {
+  function pageBooks(columns, onPage, below) {
     let after = -1;
     let reads = 0;
     let maxRowid = 0;
@@ -80,7 +80,7 @@ function makeReader(options) {
     for (;;) {
       const res = query(
         'SELECT rowid, ' + columns.join(', ') + ' FROM books WHERE rowid > ' + after +
-        ' ORDER BY rowid LIMIT ' + PAGE
+        (below ? ' AND rowid < ' + below : '') + ' ORDER BY rowid LIMIT ' + PAGE
       );
       if (!res.rows.length) break;
       reads += res.meta.rows_read || res.rows.length;

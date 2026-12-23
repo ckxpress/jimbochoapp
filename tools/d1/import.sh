@@ -45,10 +45,10 @@ applied() {
 # overrides, for a database you know holds nothing worth keeping.
 if ! applied "schema"; then
   N=$(npx wrangler d1 execute "$DB_NAME" $REMOTE --json \
-        --command "SELECT COUNT(*) AS n FROM books WHERE dataset = 'community'" 2>/dev/null \
+        --command "SELECT COUNT(*) AS n FROM books WHERE rowid >= 500000000000" 2>/dev/null \
       | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s)[0].results[0].n)}catch(e){console.log(0)}})')
   if [ "${N:-0}" != "0" ] && [ "${FORCE_DROP_COMMUNITY:-}" != "1" ]; then
-    echo "Refusing: $DB_NAME holds $N books added by people on the site, and schema.sql" >&2
+    echo "Refusing: $DB_NAME holds $N books added on the site or from Open Library, and schema.sql" >&2
     echo "would drop them. Use tools/d1/sync.sh for an incremental update instead." >&2
     exit 1
   fi

@@ -54,6 +54,9 @@
      most of them. */
   var shown = new Map();
   var totalBooks = 0;
+  // Whether the Chinese filter is the site's doing rather than the reader's.
+  var openedInChinese = false;
+  var CJK_CHAR = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
   var firstPage = null;      // precomputed landing views, keyed by language scope
   var sourcePrepared = null; // the open-the-backend promise, created once
   var searchingTimer = null; // delays the skeleton so a fast query cannot flash it
@@ -320,6 +323,7 @@
       timer = setTimeout(function () {
         state.q = el.q.value.trim();
         state.page = 1;
+        fitLanguage();
         pushRoute();
         render();
       }, 120);
@@ -359,6 +363,7 @@
 
     document.getElementById('clear-filters').addEventListener('click', function () {
       state.filters = {};
+      openedInChinese = false;
       state.q = '';
       el.q.value = '';
       state.page = 1;
@@ -564,10 +569,28 @@
     // A reader arriving with no address of their own gets the Chinese
     // catalogue. Once they touch anything the hash is written, so unticking
     // Chinese sticks rather than being reapplied on the next load.
-    if (!hash) state.filters.language = new Set(['zh']);
+    if (!hash) {
+      state.filters.language = new Set(['zh']);
+      openedInChinese = true;
+    }
 
     el.q.value = state.q;
     el.sort.value = state.sort;
+  }
+
+  /**
+   * A title or ISBN typed without a Chinese character is looked for in every
+   * language: the filter the site opened with would hide an English book from
+   * someone typing its name. It returns once they type Chinese or clear the
+   * box. A language the reader chose is never touched.
+   */
+  function fitLanguage() {
+    if (!openedInChinese) return;
+    var set = state.filters.language;
+    var ours = set && set.size === 1 && set.has('zh');
+    var latin = !!state.q && !CJK_CHAR.test(state.q);
+    if (latin && ours) delete state.filters.language;
+    else if (!latin && (!set || !set.size)) state.filters.language = new Set(['zh']);
   }
 
   function pushRoute() {

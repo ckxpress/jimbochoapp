@@ -34,4 +34,10 @@ for (const ds of manifest.datasets || []) {
 }
 manifest.publishedWithout = 'files.full';
 
+// The whole catalogue as search counts it, which build-pages.js wrote into the
+// assembled site's opening view: books that live only in D1 are in no shard.
+if (process.argv[2]) {
+  manifest.totalBooks = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).scopes[''].total;
+}
+
 process.stdout.write(JSON.stringify(manifest, null, 2) + '\n');
