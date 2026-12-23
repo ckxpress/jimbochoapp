@@ -2601,10 +2601,10 @@
       if (!body) return;
       group.note = document.createElement('p');
       group.note.className = 'card-dupes';
-      // Before what each view puts last in the body: the 我有 button in the
-      // list, and in the grid the author and publisher lines, which line up
-      // along the bottom of a row.
-      body.insertBefore(group.note, body.querySelector('.own-inline, .card-foot'));
+      // Before the 我有 button, which the list view puts last in the body:
+      // appending would otherwise leave a note about the catalogue sitting
+      // underneath the one control on the card.
+      body.insertBefore(group.note, body.querySelector('.own-inline'));
     }
 
     group.note.textContent = '另有 ' + extra + ' 筆相同書目';
@@ -2645,7 +2645,19 @@
     titleLink.href = BookUrl.href(row);
     titleLink.innerHTML = highlight(displayTitle(row) || '無題', terms);
     title.appendChild(titleLink);
-    body.appendChild(title);
+
+    // One control per card: the grid gets the small one at the end of the
+    // title's first line, right under the cover, so nothing covers the cover;
+    // the list gets the labelled one under the text.
+    if (state.view === 'list') {
+      body.appendChild(title);
+    } else {
+      var head = document.createElement('div');
+      head.className = 'card-head';
+      head.appendChild(title);
+      head.appendChild(ownButton(row.id, 'icon', row));
+      body.appendChild(head);
+    }
 
     var other = altTitle(row);
     if (other) {
@@ -2662,18 +2674,7 @@
       body.appendChild(sub);
     }
 
-    // One control per card: the grid gets the round one at the end of the
-    // author and publisher lines, so nothing covers the cover; the list gets
-    // the labelled one under the text.
-    if (state.view === 'list') {
-      body.appendChild(metaLine(row, terms));
-    } else {
-      var foot = document.createElement('div');
-      foot.className = 'card-foot';
-      foot.appendChild(metaLine(row, terms));
-      foot.appendChild(ownButton(row.id, 'icon', row));
-      body.appendChild(foot);
-    }
+    body.appendChild(metaLine(row, terms));
 
     if (state.view === 'list') {
       var tags = document.createElement('div');
