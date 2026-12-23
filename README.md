@@ -194,7 +194,8 @@ the same object in the hand.
 ## The bookshelf
 
 Any book can be marked **＋ 我有** from the corner of its cover, and 我的書架
-lists what has been added.
+lists what has been added. 我的書架 and 我的帳戶 are two tabs of one section,
+opened from the member's picture at the end of the top bar.
 
 Adding one asks what it should sell for, pre-filled with the catalogue price
 where the record has one (2,243 records are unpriced annual reports and the

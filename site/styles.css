@@ -292,7 +292,7 @@ a {
   gap: 8px;
   align-items: center;
 }
-/* The member's picture at the end of the bar, leading to 我的帳戶. */
+/* The member's picture at the end of the bar, leading to 我的書架 and 我的帳戶. */
 .account-link {
   display: inline-flex;
   border-radius: 50%;
@@ -306,9 +306,6 @@ a {
 }
 .account-link:hover .mk-face {
   border-color: var(--text-soft);
-}
-.menu-dot {
-  display: none;
 }
 
 /* ---------- buttons ---------- */
@@ -1182,17 +1179,6 @@ a.tag-link:focus-visible {
   .menu-panel .btn:hover {
     background: var(--bg-sunken);
   }
-  /* The shelf count lives inside the closed menu, so mark the ☰ instead. */
-  .menu-dot {
-    display: block;
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent-ink);
-  }
   #browse-view {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
@@ -1337,6 +1323,42 @@ a.tag-link:focus-visible {
 .own-long.owned {
   background: transparent;
   color: var(--accent-ink);
+}
+
+/* The two tabs over 我的書架 and 我的帳戶. As wide as the shelf, and both pages
+   start at its left edge, so nothing moves sideways between them. */
+.my-tabs {
+  display: flex;
+  gap: 24px;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 18px 20px 0;
+}
+.my-tabs[hidden] {
+  display: none;
+}
+.my-tabs a {
+  padding: 6px 0 8px;
+  border-bottom: 2px solid transparent;
+  font: 600 22px/1.3 var(--serif);
+  color: var(--text-faint);
+  text-decoration: none;
+}
+.my-tabs a:hover {
+  color: var(--text);
+}
+.my-tabs a[aria-current] {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0 !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .shelf {
@@ -2015,6 +2037,13 @@ a.tag-link:focus-visible {
   max-width: 760px;
   margin: 0 auto;
   padding: 24px 16px 48px;
+}
+.mk.mk-me {
+  max-width: 1360px;
+  padding: 22px 20px 80px;
+}
+.mk-me > * {
+  max-width: 720px;
 }
 .mk.mk-book {
   max-width: none;
