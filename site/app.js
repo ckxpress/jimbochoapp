@@ -843,7 +843,9 @@
    */
   var Shelf = {
     key: 'shelf.owned',
-    _items: {}, // id -> { p: asking price or null, at: when added }
+    // p is a price noted when the shelf still asked for one, else null. It is
+    // no longer shown; it fills in the form when the book is put up for sale.
+    _items: {}, // id -> { p, at: when added }
     loaded: false,
 
     remote: function () {
@@ -932,15 +934,6 @@
       });
     },
 
-    setPrice: function (id, price) {
-      var entry = Shelf.get(id);
-      if (!entry || !Shelf.canWrite()) return;
-      var before = entry.p;
-      entry.p = typeof price === 'number' ? price : null;
-      Shelf.changed();
-      Shelf.send(Shelf.remote() ? Market.shelfPut(id, entry.p) : null, function () { entry.p = before; });
-    },
-
     remove: function (id) {
       var entry = Shelf.get(id);
       if (!entry || !Shelf.canWrite()) return;
@@ -972,13 +965,6 @@
 
     ids: function () {
       return Object.keys(Shelf._items);
-    },
-
-    total: function () {
-      return Shelf.ids().reduce(function (sum, id) {
-        var p = Shelf.price(id);
-        return sum + (p || 0);
-      }, 0);
     },
 
     size: function () {
@@ -1048,74 +1034,6 @@
       // A damaged link should not stop the page; the old shelf stays where it was.
     }
     history.replaceState(null, '', location.pathname + location.search + to);
-  }
-
-  /**
-   * Asks what the book should sell for, pre-filled with its catalogue price.
-   * Returns { price, list }, or undefined if the reader backed out. A null
-   * price means they deliberately left it blank; list is true when they asked
-   * to go on and put the copy up for sale. A price on the shelf is only a
-   * note: it used to read as though the book was now for sale, when no one
-   * else could see it.
-   */
-  function askPrice(opts) {
-    return new Promise(function (resolve) {
-      var dlg = document.getElementById('price-dialog');
-      if (!dlg) {
-        dlg = document.createElement('dialog');
-        dlg.id = 'price-dialog';
-        dlg.className = 'price-dialog';
-        document.body.appendChild(dlg);
-      }
-
-      var original = typeof opts.original === 'number' ? opts.original : null;
-      var current = typeof opts.current === 'number' ? opts.current : null;
-      var value = current !== null ? current : original;
-
-      dlg.innerHTML =
-        '<form method="dialog">' +
-        '<h3>' + (opts.editing ? '修改售價' : '加入我的書架') + '</h3>' +
-        '<p class="pd-book">' + escapeHtml(opts.title || '') + '</p>' +
-        '<label class="pd-field"><span>售價</span>' +
-        '<span class="pd-input"><i>HK$</i>' +
-        '<input type="number" id="pd-price" min="0" step="1" inputmode="decimal" ' +
-        'value="' + (value === null ? '' : value) + '" placeholder="未定價"></span></label>' +
-        '<p class="pd-hint">' +
-        (original !== null ? '原價 ' + money(original, opts.currency || 'HKD') + '，可自行調整。' : '目錄沒有記錄原價。') +
-        '留空表示暫不標價。' +
-        (canList() ? '<br><strong>標價不等於上架</strong>：書架上的書不會自動出售，要讓書友買到，請按「上架出售」。' : '') + '</p>' +
-        '<menu>' +
-        // Not a submit button: Enter presses the first of those.
-        '<button type="button" class="btn" id="pd-cancel">取消</button>' +
-        '<button value="ok" class="btn primary">' + (opts.editing ? '儲存' : '加入書架') + '</button>' +
-        (canList() ? '<button value="list" class="btn">上架出售</button>' : '') +
-        '</menu></form>';
-      dlg.returnValue = '';
-      dlg.querySelector('#pd-cancel').addEventListener('click', function () { dlg.close('cancel'); });
-
-      var input = dlg.querySelector('#pd-price');
-      var settled = false;
-
-      function finish(ok, list) {
-        if (settled) return;
-        settled = true;
-        dlg.removeEventListener('close', onClose);
-        if (!ok) return resolve(undefined);
-        var raw = input.value.trim();
-        var n = raw === '' ? NaN : Number(raw);
-        resolve({ price: isNaN(n) || n < 0 ? null : n, list: list });
-      }
-
-      function onClose() {
-        // Esc, or the backdrop — treated as backing out.
-        finish(dlg.returnValue === 'ok' || dlg.returnValue === 'list', dlg.returnValue === 'list');
-      }
-
-      dlg.addEventListener('close', onClose);
-      dlg.showModal();
-      input.focus();
-      input.select();
-    });
   }
 
   /** Whether copies can be put up for sale here at all (sign-in configured). */
@@ -2727,13 +2645,9 @@
       }
 
       if (!Shelf.canWrite()) return;
-      // Adding asks what it should sell for, starting from the catalogue price.
-      askPrice({ title: displayTitle(row), original: row.price, currency: row.currency }).then(function (answer) {
-        if (!answer) return; // backed out
-        if (!Shelf.add(id, answer.price)) return;
-        if (!el.shelf.hidden) renderShelf();
-        if (answer.list) Market.openListing(id, answer.price);
-      });
+      // No price here: it is asked for only when a copy is put up for sale.
+      if (!Shelf.add(id)) return;
+      if (!el.shelf.hidden) renderShelf();
     });
     return b;
   }
@@ -4334,13 +4248,7 @@
   }
 
   /**
-   * Adds the chosen book and moves on, without asking a price.
-   *
-   * The single-book flow does ask, because there the reader has gone looking
-   * for that book and a price is the next thing on their mind. Here they are
-   * working through forty spines, and a modal between each one would make
-   * the feature slower than typing. Prices are set on the shelf afterwards,
-   * where they can be seen together.
+   * Adds the chosen book and moves on to the next spine.
    */
   function take(row) {
     if (!row) return;
@@ -4363,7 +4271,7 @@
       }
     }
     scan.current = next === -1 ? scan.current : next;
-    scan.note = next === -1 ? '整排都跑完了。可以換下一張照片，或者回書架標價。' : '';
+    scan.note = next === -1 ? '整排都跑完了。可以換下一張照片，或者回書架看看。' : '';
     renderScan();
   }
 
@@ -4824,8 +4732,8 @@
       return;
     }
 
-    var priced = mine ? ids.filter(function (id) { return Shelf.price(id) !== null; }).length : sharedPrices ? Object.keys(sharedPrices).length : 0;
-    var total = mine ? Shelf.total() : Object.keys(sharedPrices || {}).reduce(function (n, k) { return n + (sharedPrices[k] || 0); }, 0);
+    var priced = sharedPrices ? Object.keys(sharedPrices).length : 0;
+    var total = Object.keys(sharedPrices || {}).reduce(function (n, k) { return n + (sharedPrices[k] || 0); }, 0);
     out.push(
       '<p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
         (priced ? ' · 已標價 <strong>' + fmt(priced) + '</strong> 本，合計 <strong>' + money(total, 'HKD') + '</strong>' : '') +
@@ -4842,7 +4750,7 @@
           '</div>' +
           (Shelf.remote()
             ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
-              '書架上的書和標價不會自動上架；要賣或送出，請按書下面的「上架出售」。</p>' +
+              '書架上的書不會自動上架；要賣或送出，請按書下面的「上架出售」，到時才需要填價錢。</p>' +
               '<p class="shelf-note" id="shelf-public" hidden></p>'
             : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
       );
@@ -4864,7 +4772,8 @@
       var frag = document.createDocumentFragment();
       rows.forEach(function (row) {
         var el2 = card(row, []);
-        el2.appendChild(priceTag(row, mine, sharedPrices));
+        var foot = mine ? sellTag(row) : priceTag(sharedPrices[row.id]);
+        if (foot) el2.appendChild(foot);
         frag.appendChild(el2);
       });
       grid.appendChild(frag);
@@ -4878,53 +4787,33 @@
     if (mine) wireShelfActions(ids);
   }
 
-  /** The asking price under a book on the shelf — editable when it is yours. */
-  function priceTag(row, mine, sharedPrices) {
-    var price = mine ? Shelf.price(row.id) : sharedPrices && typeof sharedPrices[row.id] === 'number' ? sharedPrices[row.id] : null;
+  /** The price under a book on a shared shelf, for the older links that carry one. */
+  function priceTag(price) {
+    if (typeof price !== 'number') return null;
     var wrap = document.createElement('div');
     wrap.className = 'price-tag';
-
     var label = document.createElement('span');
-    label.className = 'price-value' + (price === null ? ' unpriced' : '');
-    label.textContent = price === null ? '未定價' : money(price, 'HKD');
+    label.className = 'price-value';
+    label.textContent = money(price, 'HKD');
     wrap.appendChild(label);
+    return wrap;
+  }
 
-    if (!mine) return wrap;
-
-    var edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'price-edit';
-    edit.textContent = '改價';
-    edit.addEventListener('click', function (e) {
+  /** 「上架出售」 under a book on the reader's own shelf; its form asks the price. */
+  function sellTag(row) {
+    if (!canList()) return null;
+    var wrap = document.createElement('div');
+    wrap.className = 'price-tag';
+    var list = document.createElement('button');
+    list.type = 'button';
+    list.className = 'price-edit';
+    list.textContent = '上架出售';
+    list.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      askPrice({
-        title: displayTitle(row),
-        original: row.price,
-        currency: row.currency,
-        current: price,
-        editing: true,
-      }).then(function (answer) {
-        if (!answer) return;
-        Shelf.setPrice(row.id, answer.price);
-        renderShelf();
-        if (answer.list) Market.openListing(row.id, answer.price);
-      });
+      Market.openListing(row.id, Shelf.price(row.id));
     });
-    wrap.appendChild(edit);
-
-    if (canList()) {
-      var list = document.createElement('button');
-      list.type = 'button';
-      list.className = 'price-edit';
-      list.textContent = '上架出售';
-      list.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        Market.openListing(row.id, price);
-      });
-      wrap.appendChild(list);
-    }
+    wrap.appendChild(list);
     return wrap;
   }
 
@@ -4946,7 +4835,7 @@
       if (!note) return;
       note.innerHTML = me.shelf_private
         ? '你的書架現時不公開，所以不能分享。可在<a href="#/me">我的帳戶</a>設為公開。'
-        : '書架會顯示在你的個人主頁，但不包括你記下的標價。可在<a href="#/me">我的帳戶</a>設為不公開。';
+        : '書架會顯示在你的個人主頁。可在<a href="#/me">我的帳戶</a>設為不公開。';
       note.hidden = false;
     }).catch(function () { /* the shelf itself works without it */ });
 
