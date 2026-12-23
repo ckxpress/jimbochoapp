@@ -609,6 +609,7 @@
           '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
           ' 在個人主頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
           '<p class="mk-faint">其他人會看到你有甚麼書。關閉後，你放售的書仍會顯示。</p>' +
+          '<button class="btn" type="button" id="mk-shelf-export">匯出書架</button> <span class="mk-faint" id="mk-export-status" role="status"></span>' +
           '<h2 class="section-title">外觀</h2>' +
           '<div class="mk-theme" id="mk-theme" role="radiogroup" aria-label="外觀">' +
           [['', '跟隨裝置'], ['light', '淺色'], ['dark', '深色']].map(function (t) {
@@ -640,6 +641,17 @@
             status.textContent = '';
             handle(err, shelfSwitch.parentNode.parentNode);
           }).then(function () { shelfSwitch.disabled = false; });
+        });
+        var exporting = box.querySelector('#mk-shelf-export');
+        exporting.addEventListener('click', function () {
+          var status = box.querySelector('#mk-export-status');
+          exporting.disabled = true;
+          status.textContent = '';
+          shelfGet().then(function (items) {
+            if (!Object.keys(items).length) status.textContent = '書架還是空的。';
+            else saveShelf(items);
+          }).catch(function (err) { handle(err, exporting.parentNode); })
+            .then(function () { exporting.disabled = false; });
         });
         box.querySelector('#mk-theme').addEventListener('change', function (e) { Theme.set(e.target.value); });
         box.querySelector('#mk-signout').addEventListener('click', signOut);
@@ -1420,6 +1432,19 @@
 
   function shelfGet() {
     return call('GET', '/api/me/shelf').then(function (d) { return d.items || {}; });
+  }
+
+  /** Downloads the shelf as the file that 批量新增 on 我的書架 reads. */
+  function saveShelf(items) {
+    var owned = Object.keys(items).map(function (id) {
+      var p = items[id] && items[id].p;
+      return { id: id, price: typeof p === 'number' ? p : null };
+    });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ version: 2, owned: owned }, null, 2)], { type: 'application/json' }));
+    a.download = 'my-bookshelf.json';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
   function shelfPut(id, price) {
