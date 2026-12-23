@@ -94,7 +94,7 @@
     search: document.getElementById('search-form'),
     results: document.getElementById('results'),
     shelf: document.getElementById('shelf-view'),
-    shelfCount: document.getElementById('shelf-count'),
+    myTabs: document.getElementById('my-tabs'),
     scan: document.getElementById('scan-view'),
     market: document.getElementById('market-view'),
   };
@@ -139,7 +139,6 @@
     el.sort.value = state.sort;
     setViewButtons();
     wireEvents();
-    updateShelfCount();
     readRoute();
     load();
   }
@@ -589,6 +588,23 @@
       showView('browse');
       render();
     }
+    showMyTabs(path);
+  }
+
+  /** 我的書架 | 我的帳戶, over the signed-in reader's own two pages. */
+  function showMyTabs(path) {
+    var on = onHome() && bookKey() === null && Shelf.remote() && Shelf.signedIn() &&
+      (path === '/me' || (path === '/shelf' && !sharedShelf()));
+    el.myTabs.hidden = !on;
+    el.myTabs.querySelectorAll('a').forEach(function (a) {
+      if (on && a.getAttribute('href') === '#' + path) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  /** The books in an old share link (#/shelf?s=…), or null. */
+  function sharedShelf() {
+    return new URLSearchParams(location.hash.split('?')[1] || '').get('s');
   }
 
   function showView(name) {
@@ -597,6 +613,7 @@
     el.about.hidden = name !== 'about';
     el.shelf.hidden = name !== 'shelf';
     el.scan.hidden = name !== 'scan';
+    el.myTabs.hidden = true; // route() shows them where they belong
     if (el.market) el.market.hidden = name !== 'market';
     if (name !== 'detail') setCanonical(null);
     if (name === 'browse') document.title = '義守書店 justbooks.store — 瀏覽、搜尋、展示及轉讓書刊';
@@ -837,7 +854,6 @@
     },
 
     changed: function () {
-      updateShelfCount();
       document.querySelectorAll('button.own').forEach(function (b) {
         var on = b.heldAs().length > 0;
         if (on !== b.classList.contains('owned')) {
@@ -998,16 +1014,6 @@
   /** Whether copies can be put up for sale here at all (sign-in configured). */
   function canList() {
     return !!(window.Market && Market.enabled && Market.enabled() && Market.openListing);
-  }
-
-  function updateShelfCount() {
-    var n = Shelf.size();
-    el.shelfCount.hidden = n === 0;
-    el.shelfCount.textContent = String(n);
-    // On a narrow screen the count is shut inside the menu, so carry the
-    // signal out to the ☰ as a dot.
-    var dot = document.getElementById('menu-dot');
-    if (dot) dot.hidden = n === 0;
   }
 
   /**
@@ -4370,8 +4376,7 @@
    * shared case is read-only and carries its books in the URL (decodeShelf).
    */
   function renderShelf() {
-    var params = new URLSearchParams((location.hash.split('?')[1] || ''));
-    var shared = params.get('s');
+    var shared = sharedShelf();
     var decoded = shared ? decodeShelf(shared) : null;
     var ids = shared ? decoded.ids : Shelf.ids();
     var sharedPrices = shared ? decoded.prices : null;
@@ -4379,8 +4384,12 @@
 
     var out = [];
     out.push('<div class="shelf">');
-    out.push('<a class="backlink" href="#/">← 返回全部書刊</a>');
-    out.push('<h1>' + (mine ? '我的書架' : '分享的書架') + '</h1>');
+    if (mine && Shelf.remote() && Shelf.signedIn()) {
+      out.push('<h1 class="sr-only">我的書架</h1>'); // the tab above says it
+    } else {
+      out.push('<a class="backlink" href="#/">← 返回全部書刊</a>');
+      out.push('<h1>' + (mine ? '我的書架' : '分享的書架') + '</h1>');
+    }
 
     // Mine lives on the account: say so rather than show an empty shelf.
     var notYet = !mine ? '' :

@@ -334,15 +334,19 @@
     if (!link) return;
     var member = ENABLED && signedIn();
     link.hidden = !ENABLED || member;
+    // Where nobody can sign in the shelf is kept in this browser, and this is
+    // still the way to it.
+    var shelfOpen = member || !ENABLED;
     // The member's own picture, or the plain figure until it is known. Only
     // touched when it changes, as this runs on every token refresh too.
     var account = document.getElementById('account-link');
-    var picture = member ? face(me) : '';
-    account.hidden = !member;
+    var picture = shelfOpen ? face(me) : '';
+    account.hidden = !shelfOpen;
     if (account.dataset.picture !== picture) {
       account.dataset.picture = picture;
       account.innerHTML = picture;
     }
+    if (!member) document.getElementById('my-tabs').hidden = true;
     // Signing in or out decides whether the reader's own theme applies.
     if (window.Theme) Theme.apply();
   }
@@ -541,6 +545,7 @@
 
   function renderMe(box) {
     if (!signedIn()) { location.hash = '#/signin'; return; }
+    box.classList.add('mk-me');
     Promise.all([loadMe(true), call('GET', '/api/me/copies'), call('GET', '/api/me/wants'), call('GET', '/api/requests')])
       .then(function (r) {
         var u = r[0];
@@ -559,7 +564,7 @@
         var elsewhere = payOn && paid && (paid.other || paid.code !== tel.code || paid.number !== tel.number);
         var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
-          '<h1>我的帳戶</h1><div id="mk-identity"></div>' +
+          '<h1 class="sr-only">我的帳戶</h1><div id="mk-identity"></div>' +
           '<p class="mk-faint">' + esc(u.email) + ' · <button class="linkish" id="mk-signout" type="button">登出</button></p>' +
           '<div class="mk-actions"><a class="btn" href="#/requests">交易 ' + (open.length ? '<span class="badge">' + open.length + '</span>' : '') + '</a>' +
           '<a class="btn" href="#/add">新增一本目錄沒有的書</a>' +

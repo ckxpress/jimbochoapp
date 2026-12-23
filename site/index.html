@@ -215,8 +215,7 @@
         </form>
 
         <!-- One set of controls, laid out two ways: an inline row on a wide
-             screen, a dropdown behind the ☰ on a narrow one. Same elements
-             either way, so the shelf badge has only one place to live. -->
+             screen, a dropdown behind the ☰ on a narrow one. -->
         <div class="topbar-actions">
           <button
             class="btn icon menu-toggle"
@@ -229,18 +228,17 @@
             title="選單"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></svg>
-            <span class="menu-dot" id="menu-dot" hidden></span>
           </button>
 
           <div class="menu-panel" id="menu-panel">
-            <a class="btn ghost" href="#/shelf" id="shelf-link">我的書架 <span class="badge" id="shelf-count" hidden>0</span></a>
             <a class="btn ghost" href="#/scan">拍照加書</a>
             <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
           </div>
 
-          <!-- 我的帳戶, once signed in. Outside the panel, so on a narrow
-               screen it stays in the bar rather than behind the ☰. -->
-          <a class="account-link" id="account-link" href="#/me" title="我的帳戶" aria-label="我的帳戶" hidden></a>
+          <!-- 我的書架 and 我的帳戶, once signed in: one section, with a tab
+               for each (#my-tabs). Outside the panel, so on a narrow screen
+               it stays in the bar rather than behind the ☰. -->
+          <a class="account-link" id="account-link" href="#/shelf" title="我的書架及帳戶" aria-label="我的書架及帳戶" hidden></a>
         </div>
       </div>
     </header>
@@ -304,6 +302,12 @@
       <div id="detail-view" hidden></div>
       <!-- About view -->
       <div id="about-view" hidden></div>
+      <!-- The reader's own section, opened from the avatar. The tabs stand in
+           for the heading of the page below them. -->
+      <nav class="my-tabs" id="my-tabs" aria-label="我的書架及帳戶" hidden>
+        <a href="#/shelf">我的書架</a>
+        <a href="#/me">我的帳戶</a>
+      </nav>
       <!-- Bookshelf -->
       <div id="shelf-view" hidden></div>
       <!-- Building a shelf from a photograph of one -->
