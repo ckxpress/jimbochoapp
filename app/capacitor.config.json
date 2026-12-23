@@ -1,0 +1,6 @@
+{
+  "appId": "store.justbooks.app",
+  "appName": "義守書店",
+  "webDir": "www",
+  "server": { "url": "https://justbooks.store", "errorPath": "offline.html" }
+}

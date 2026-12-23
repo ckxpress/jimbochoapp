@@ -1,0 +1,19 @@
+{
+  "name": "justbooks-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "義守書店 for Android (and later iOS): the live site in an app of its own.",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}

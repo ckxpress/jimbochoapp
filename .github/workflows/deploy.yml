@@ -86,9 +86,12 @@ jobs:
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
           done
 
+      # Hidden files are left out unless asked for, and Android reads
+      # .well-known/assetlinks.json before it lets the app open our links.
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+          include-hidden-files: true
 
       # deploy-pages looks the artifact up once, straight away, and gives up if
       # GitHub does not list it yet: "No artifacts named "github-pages" were

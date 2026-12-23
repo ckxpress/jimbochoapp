@@ -6,7 +6,8 @@ says what it does and how the parts fit together. This page is about changing it
 
 There is no framework, no npm dependency and no build step for the site. Every
 script uses Node built-ins. If `npm install` ever becomes necessary, something
-has gone wrong.
+has gone wrong. The phone app in `app/` is the one exception, and has its own
+[README](app/README.md).
 
 ## Running it
 
@@ -63,6 +64,7 @@ Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
 | Photo and barcode matching | `npm run test:scan` |
 | Cover lookup | `npm run test:covers` |
 | The published manifest | `npm run test:manifest` |
+| The phone app | see [app/README.md](app/README.md) |
 | Dataset years and Taiwan's monthly files | `npm run test:years`, `npm run test:ncl` |
 
 For ideas, see [docs/open-issues.md](docs/open-issues.md). Some of it was
