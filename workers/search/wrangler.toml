@@ -27,10 +27,3 @@ preview_urls = false
 binding = "DB"
 database_name = "jimbocho-search"
 database_id = "fdc5039d-aa28-4b84-804b-82d117a171f9"
-
-# Sign-in emails with a 6-digit code (signin.js), through Cloudflare Email
-# Service. Deploying does not need the domain to be set up there; until it is,
-# sending fails and the site falls back to Firebase's own email.
-[[send_email]]
-name = "EMAIL"
-allowed_sender_addresses = ["signin@justbooks.store"]
