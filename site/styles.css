@@ -1380,14 +1380,17 @@ a.tag-link:focus-visible {
   padding: 3px 11px;
   cursor: pointer;
 }
-.own-inline:hover {
-  border-color: var(--accent-ink);
-  color: var(--accent-ink);
+/* Only where there is a pointer: a phone keeps :hover after a tap, which
+   would leave the whole button in the accent color. */
+@media (hover: hover) {
+  .own-inline:not(.owned):hover {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
 }
-.own-inline.owned {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+/* On the shelf, only the tick takes the accent color. */
+.own-tick {
+  color: var(--accent-ink);
 }
 
 /* The primary action on a book page, so it does not read as another link. */
