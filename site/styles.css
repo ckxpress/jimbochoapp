@@ -2385,6 +2385,82 @@ a.scan-cand {
 .mk-person { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
 .mk-profile-head { display: flex; align-items: center; gap: 16px; margin: 8px 0 12px; }
 .mk-profile-head h1 { margin: 0; }
+.mk-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 我的帳戶: the picture is the button that changes it. */
+.mk-avatar { position: relative; flex: none; align-self: flex-start; }
+.mk-avatar button { padding: 0; border: 0; border-radius: 50%; font: inherit; cursor: pointer; }
+#mk-avatar { position: relative; display: block; background: none; }
+.mk-avatar-over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(19, 19, 19, 0.55);
+  color: #f9f9f9;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.mk-avatar-over .mk-icon { width: 30px; height: 30px; }
+/* With no picture yet, the camera always shows: a phone has no hover. */
+.mk-avatar-none .mk-avatar-over,
+#mk-avatar:focus-visible .mk-avatar-over { opacity: 1; }
+@media (hover: hover) {
+  #mk-avatar:hover .mk-avatar-over { opacity: 1; }
+}
+#mk-avatar-drop {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: var(--text-soft);
+}
+#mk-avatar-drop:hover { color: var(--danger); border-color: currentColor; }
+.mk-who { flex: 1; }
+.mk-pen {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-soft);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.mk-pen:hover { background: var(--bg-sunken); color: var(--text); }
+.mk-name-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.mk-name-form .mk-error { flex: 1 0 100%; margin: 0; }
+@media (max-width: 600px) {
+  .mk-name-form input { flex-basis: 100%; }
+}
+.mk-name-form input {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 280px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+}
 .mk-profile-head > div { min-width: 0; overflow-wrap: anywhere; }
 /* The shelf on a public page: the grid is styled for the full width. */
 #mk-shelf { margin: 12px 0; }
