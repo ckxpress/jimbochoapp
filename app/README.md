@@ -11,12 +11,12 @@ The iPhone app is to be added here later, from the same `www/`.
 | | |
 |---|---|
 | Launch screen | `LaunchView.java` draws 義守書店 at once, and the site's own loading screen takes over from it. Android's own launch screen before it is plain dark, with no logo. |
-| Sign-in links | The link in the email opens the app, and so do invitations, `/isbn/…` and `/@…`. |
+| Sign-in links | A link to the site's `/?…`, `/isbn/…` and `/@…` opens the app, invitations included. The sign-in email's link goes through Firebase's address first and so opens a browser; the page there has a button that passes the sign-in on to the app (`appLink` in `site/market.js`). |
 | Barcodes | A photo's barcode is read by Google's ML Kit, on the phone. The site's button, and everything after it, is unchanged. |
 | Saving | The FPS code goes to the photo album, and the shelf file to Downloads. A WebView does neither. |
 
 `www/app.js` runs before the site's scripts and connects them to `Phone.java`.
-The site has no code for the app.
+The site's only code for the app is `appLink` in `site/market.js`.
 
 ## Building it
 
