@@ -214,30 +214,14 @@
           <kbd class="hint">/</kbd>
         </form>
 
-        <!-- One set of controls, laid out two ways: an inline row on a wide
-             screen, a dropdown behind the ☰ on a narrow one. -->
+        <!-- The same few controls at every width, so there is no menu. -->
         <div class="topbar-actions">
-          <button
-            class="btn icon menu-toggle"
-            id="menu-toggle"
-            type="button"
-            aria-expanded="false"
-            aria-controls="menu-panel"
-            aria-haspopup="true"
-            aria-label="選單"
-            title="選單"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></svg>
-          </button>
-
-          <div class="menu-panel" id="menu-panel">
-            <a class="btn ghost" href="#/scan">拍照加書</a>
-            <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
-          </div>
-
+          <a class="scan-link" href="#/scan" title="拍照加書" aria-label="拍照加書">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></svg>
+          </a>
+          <a class="btn ghost" href="#/signin" id="market-link" hidden>登入</a>
           <!-- 我的書架 and 我的帳戶, once signed in: one section, with a tab
-               for each (#my-tabs). Outside the panel, so on a narrow screen
-               it stays in the bar rather than behind the ☰. -->
+               for each (#my-tabs). -->
           <a class="account-link" id="account-link" href="#/shelf" title="我的書架及帳戶" aria-label="我的書架及帳戶" hidden></a>
         </div>
       </div>

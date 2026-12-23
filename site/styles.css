@@ -275,22 +275,28 @@ a {
   flex: 0 0 auto;
 }
 
-/* Wide screens: no hamburger, the panel is just the row of buttons. */
-.menu-toggle {
-  display: none;
+/* 拍照加書. The box is wider than the drawing, for a thumb. */
+.scan-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  color: var(--text-soft);
 }
-.menu-toggle svg {
-  width: 18px;
-  height: 18px;
+.scan-link:hover {
+  color: var(--text);
+  background: var(--bg-sunken);
+}
+.scan-link svg {
+  width: 24px;
+  height: 24px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: 1.8;
   stroke-linecap: round;
-}
-.menu-panel {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+  stroke-linejoin: round;
 }
 /* The member's picture at the end of the bar, leading to 我的書架 and 我的帳戶. */
 .account-link {
@@ -1128,7 +1134,7 @@ a.tag-link:focus-visible {
     order: 2;
     /* Zero basis, not auto: with flex-wrap on, a line wraps on base sizes
        before anything shrinks, so a content-sized search box would push the
-       ☰ onto a row of its own. */
+       controls onto a row of their own. */
     flex: 1 1 0;
     max-width: none;
     min-width: 0;
@@ -1136,49 +1142,9 @@ a.tag-link:focus-visible {
   }
   .topbar-actions {
     order: 3;
-    position: relative;
+    gap: 4px;
   }
 
-  .menu-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-  }
-  .menu-panel {
-    display: none;
-    position: absolute;
-    top: calc(100% + 8px);
-    right: 0;
-    z-index: 70;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
-    min-width: 196px;
-    padding: 6px;
-    background: var(--bg-elev);
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
-    box-shadow: var(--shadow);
-  }
-  .menu-panel.open {
-    display: flex;
-  }
-  /* Every row the same: plain text, flush left. */
-  .menu-panel .btn {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    text-align: start;
-    padding: 11px 12px;
-    border-radius: 8px;
-    background: transparent;
-    border-color: transparent;
-    color: var(--text);
-  }
-  .menu-panel .btn:hover {
-    background: var(--bg-sunken);
-  }
   #browse-view {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
@@ -1235,7 +1201,7 @@ a.tag-link:focus-visible {
     display: none;
   }
   /* The ⌨ hint is gone here, so stop reserving its room — the search box
-     is narrow enough already with the mark and the ☰ beside it. */
+     is narrow enough already with the mark and the controls beside it. */
   .search input {
     padding-right: 14px;
   }
