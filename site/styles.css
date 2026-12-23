@@ -2430,6 +2430,7 @@ a.scan-cand {
 }
 #mk-avatar-drop:hover { color: var(--danger); border-color: currentColor; }
 .mk-who { flex: 1; }
+#mk-profile { margin-top: 24px; }
 .mk-pen {
   display: inline-grid;
   place-items: center;
