@@ -582,13 +582,10 @@
         var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; });
         box.innerHTML =
           '<h1 class="sr-only">我的帳戶</h1><div id="mk-identity"></div>' +
-          '<p class="mk-faint">' + esc(u.email) + ' · <button class="linkish" id="mk-signout" type="button">登出</button></p>' +
           '<div class="mk-actions"><a class="btn" href="#/requests">交易 ' + (open.length ? '<span class="badge">' + open.length + '</span>' : '') + '</a>' +
-          '<a class="btn" href="#/add">新增一本目錄沒有的書</a>' +
-          '<a class="btn ghost" id="mk-public" href="' + esc(UserUrl.href(u)) + '">我的個人主頁</a></div>' +
+          '<a class="btn" href="#/add">新增一本目錄沒有的書</a></div>' +
           '<h2 class="section-title">個人資料</h2>' +
           '<form class="mk-form" id="mk-profile">' +
-          '<label><span>顯示名稱</span><input name="name" maxlength="40" required value="' + esc(u.name) + '"></label>' +
           '<label><span>手機號碼</span><span class="mk-mobile">' +
           '<input name="phone_code" type="tel" maxlength="6" aria-label="區號" value="' + esc(tel.code) + '">' +
           '<input name="phone" type="tel" aria-label="手機號碼" value="' + esc(tel.number) + '"></span></label>' +
@@ -654,13 +651,12 @@
             .then(function () { exporting.disabled = false; });
         });
         box.querySelector('#mk-theme').addEventListener('change', function (e) { Theme.set(e.target.value); });
-        box.querySelector('#mk-signout').addEventListener('click', signOut);
         var form = box.querySelector('#mk-profile');
         var sfPoint = pointPicker(box.querySelector('#mk-sf'), u.sf_point);
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           var change = {
-            name: form.name.value, phone: joinMobile(form.phone_code.value, form.phone.value), bio: form.bio.value,
+            phone: joinMobile(form.phone_code.value, form.phone.value), bio: form.bio.value,
           };
           change.sf_point = sfPoint();
           // Paid at the mobile, unless they are paid elsewhere and have not
@@ -675,7 +671,6 @@
           form.querySelector('.mk-status').textContent = ''; // an earlier 已儲存
           call('PATCH', '/api/me', change).then(function (d) {
             me = u = d.user;
-            renderIdentity(box);
             if (elsewhere && change.payout_fps && change.payout_fps === change.phone) {
               elsewhere = false;
               form.querySelector('.mk-elsewhere').remove();
@@ -717,18 +712,31 @@
 
   var USERNAME_RULE = UserUrl.MIN + ' 至 ' + UserUrl.MAX + ' 個字元，只可使用小寫英文字母、數字、連字號及底線。';
 
-  /* The top of 我的帳戶: the picture, the username and the public address. */
+  var ICON = {
+    pen: '<path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19 4 20zM14.5 6l3.5 3.5"/>',
+    bin: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/>',
+    camera: '<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  };
+
+  function icon(name) {
+    return '<svg class="mk-icon" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>';
+  }
+
+  /* The top of 我的帳戶: the picture, the names and the email. The picture is
+     its own button for changing it, and the pen turns the name into a field. */
   function renderIdentity(box) {
     var host = box.querySelector('#mk-identity');
     var u = me;
+    var change = u.avatar ? '更換頭像' : '加入頭像';
     updateMenu(); // the same picture is in the top bar
-    box.querySelector('#mk-public').href = UserUrl.href(u);
-    host.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div>' +
-      '<strong>' + esc(u.name) + '</strong>' +
+    host.innerHTML = '<div class="mk-profile-head"><div class="mk-avatar' + (u.avatar ? '' : ' mk-avatar-none') + '">' +
+      '<button type="button" id="mk-avatar" aria-label="' + change + '" title="' + change + '">' + face(u, true) +
+      '<span class="mk-avatar-over">' + icon('camera') + '</span></button>' +
+      (u.avatar ? '<button type="button" id="mk-avatar-drop" aria-label="移除頭像" title="移除頭像">' + icon('bin') + '</button>' : '') +
+      '</div><div class="mk-who"><div id="mk-name"></div>' +
       (u.username ? '<div class="mk-username">@' + esc(u.username) +
         (u.username_changed ? '' : ' <button class="linkish" type="button" id="mk-rename">更改</button>') + '</div>' : '') +
-      '<div><button class="linkish" type="button" id="mk-avatar">' + (u.avatar ? '更換頭像' : '加入頭像') + '</button>' +
-      (u.avatar ? ' · <button class="linkish" type="button" id="mk-avatar-drop">移除</button>' : '') + '</div>' +
+      '<div class="mk-faint">' + esc(u.email) + ' · <button class="linkish" id="mk-signout" type="button">登出</button></div>' +
       '<input type="file" accept="image/*" hidden><span class="mk-faint" role="status"></span></div></div>' +
       '<div id="mk-rename-form"></div>';
 
@@ -747,9 +755,47 @@
       file.value = '';
     });
     var drop = host.querySelector('#mk-avatar-drop');
-    if (drop) drop.addEventListener('click', function () { save(call('DELETE', '/api/me/avatar')); });
+    if (drop) drop.addEventListener('click', function () {
+      if (confirm('移除頭像？')) save(call('DELETE', '/api/me/avatar'));
+    });
+    host.querySelector('#mk-signout').addEventListener('click', signOut);
     var rename = host.querySelector('#mk-rename');
     if (rename) rename.addEventListener('click', function () { renameForm(box); });
+    showName(host.querySelector('#mk-name'));
+  }
+
+  function showName(host) {
+    host.innerHTML = '<strong>' + esc(me.name) + '</strong> ' +
+      '<button class="mk-pen" type="button" aria-label="更改顯示名稱" title="更改顯示名稱">' + icon('pen') + '</button>';
+    host.querySelector('button').addEventListener('click', function () { editName(host); });
+  }
+
+  function editName(host) {
+    host.innerHTML = '<form class="mk-name-form"><input name="name" aria-label="顯示名稱" maxlength="40" required autocomplete="off" value="' +
+      esc(me.name) + '"><button class="btn primary" type="submit">儲存</button>' +
+      '<button class="btn ghost" type="button">取消</button></form>';
+    var form = host.firstChild;
+    var input = form.elements.name;
+    var submit = form.querySelector('[type=submit]');
+    function close() {
+      showName(host);
+      host.querySelector('button').focus();
+    }
+    form.querySelector('[type=button]').addEventListener('click', close);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !e.isComposing) close(); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (submit.disabled) return;
+      if (!input.value.trim()) { input.value = ''; form.reportValidity(); return; }
+      submit.disabled = true;
+      call('PATCH', '/api/me', { name: input.value }).then(function (d) {
+        me = d.user;
+        updateMenu();
+        close();
+      }, function (err) { submit.disabled = false; handle(err, form); });
+    });
+    input.focus();
+    input.select();
   }
 
   function renameForm(box) {
