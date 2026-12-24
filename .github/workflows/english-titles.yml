@@ -3,7 +3,7 @@
 # Run by hand from the Actions tab. "plan", the default, writes nothing to the
 # live database: it picks the books, and the run's summary shows how many would
 # be added, how much they would take up, and a sample. "load" adds them, most
-# read first, and "remove" takes out all but those a member has on a shelf, for
+# read first, and links their covers, and "remove" takes out all but those a member has on a shelf, for
 # sale, on a wish list or in an order. A load that fails is continued by running
 # it again.
 #

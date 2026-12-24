@@ -29,7 +29,7 @@ const work = (n, ...authors) =>
   record('works', 'work', '/works/OL' + n + 'W', { authors: authors.map((a) => ({ author: { key: '/authors/OL' + a + 'A' } })) });
 
 shelve(1, 3, 11); shelve(1, 2);
-edition(11, 1, 'Atomic Habits', '9780735211292', { publishers: ['Avery'], publish_date: 'Oct 16, 2018' });
+edition(11, 1, 'Atomic Habits', '9780735211292', { publishers: ['Avery'], publish_date: 'Oct 16, 2018', covers: [null, -1, 555, 556] });
 edition(12, 1, 'Atomic Habits', '9781847941831', { publish_date: '2024' });
 edition(13, 1, 'Atomic Habits', '9780593207093', { physical_format: 'Audio CD' });
 work(1, 1);
@@ -56,6 +56,7 @@ check('most read first, one line a book, nothing foreign, untitled, little read 
   picked.map((b) => b.title).join('|') === 'Nobody Chose an Edition|Atomic Habits', picked);
 check('the edition readers chose wins over a newer one', picked[1].isbn === '9780735211292' && picked[1].year === 2018, picked[1]);
 check('else the newest', picked[0].year === 1999, picked[0]);
+check('its first real picture, or none', picked[1].cover === 555 && picked[0].cover === 0, picked);
 check('authors in order, a comma in a name removed', picked[0].authors.join('|') === 'King Jr.|B. Author', picked[0]);
 
 const works = path.join(dir, 'ol_dump_works.txt.gz');
