@@ -80,6 +80,8 @@ const server = http.createServer((req, res) => {
   if (devSearchApi.handle(req, res, url)) return;
 
   if (pathname.endsWith('/')) pathname += 'index.html';
+  // GitHub Pages answers /privacy with privacy.html.
+  if (pathname === '/privacy') pathname += '.html';
 
   const file = path.join(ROOT, path.normalize(pathname).replace(/^(\.\.[/\\])+/, ''));
   if (!file.startsWith(ROOT)) {
