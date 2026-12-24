@@ -62,8 +62,10 @@ jobs:
           for theme in light dark; do
             xcrun simctl terminate "$PHONE" store.justbooks.app || true
             xcrun simctl ui "$PHONE" appearance $theme
+            # Started first: the launch screen is gone before launch returns.
+            (for i in 1 2 3 4 5 6 7 8 9; do xcrun simctl io "$PHONE" screenshot "shots/$theme-launch-$i.png"; done) &
             xcrun simctl launch "$PHONE" store.justbooks.app
-            for i in 1 2 3 4; do xcrun simctl io "$PHONE" screenshot "shots/$theme-launch-$i.png"; done
+            wait
             sleep 15
             xcrun simctl io "$PHONE" screenshot "shots/$theme-home.png"
           done

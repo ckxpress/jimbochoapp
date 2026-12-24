@@ -100,6 +100,9 @@ class Phone: CAPPlugin, CAPBridgedPlugin {
         }
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.ean13]
+        #if targetEnvironment(simulator)
+        request.revision = VNDetectBarcodesRequestRevision1 // later ones need a real phone's chip
+        #endif
         do {
             try VNImageRequestHandler(data: photo).perform([request])
             call.resolve(["codes": (request.results ?? []).compactMap(\.payloadStringValue)])
