@@ -13,6 +13,9 @@
          own, not a view in app.js, so that it can be read without scripts. The
          app stores link to this address, so keep it.
 
+         Cloudflare adds its Web Analytics script to every page, by a setting in
+         its dashboard and not in this repository: 瀏覽統計 below is about that.
+
          Everything it says was checked against the code. When what is collected,
          kept, shown or sent to another service changes, change it here too. -->
     <script>
@@ -45,7 +48,7 @@
       <h2>重點</h2>
       <ul>
         <li>瀏覽及搜尋不用登入，也不用提供個人資料。</li>
-        <li>我們不賣個人資料，不放廣告，也不使用追蹤你的統計工具。</li>
+        <li>我們不賣個人資料，不放廣告，也不會跨網站追蹤你。</li>
         <li>電郵地址、收款資料不會向其他書友顯示。買書時，賣家會看到你的手機號碼和順豐自提點，方便寄書。</li>
         <li>書架預設公開，可以隨時關閉。</li>
       </ul>
@@ -73,6 +76,7 @@
       <ul>
         <li><strong>IP 位址及瀏覽器資料</strong>：你連線時，寄存網站的服務商會處理這些資料。你索取登入連結時，我們會按 IP 位址計算每小時的次數，以防濫用；過了該小時的紀錄會在下次有人索取時刪除。</li>
         <li><strong>搜尋字句</strong>：送到我們的伺服器以找出結果，我們不會存入資料庫，也不會連繫到你的帳戶。</li>
+        <li><strong>瀏覽統計</strong>：我們用 Cloudflare Web Analytics 統計網頁的瀏覽次數、來源網頁、國家或地區、瀏覽器種類和載入速度。它不用 Cookie，也不會辨認你是誰。</li>
         <li><strong>更改紀錄</strong>：會員每次更改資料、放售或處理訂單，我們都會記下時間和內容，用來防止濫用、處理糾紛和還原錯誤。當中可能包括更改前的名稱、簡介和手機號碼。收款資料只記下曾經更改，不記內容。</li>
       </ul>
       <p>我們的網頁不設 Cookie。登入狀態、版面和外觀等設定存放在你裝置的瀏覽器或 app 內，另有一份網頁副本供離線使用。清除網站資料或 app 資料便會刪去。</p>
@@ -90,7 +94,7 @@
       <p>以下服務商會代我們處理資料，或在你使用某項功能時直接收到資料。它們的伺服器可能在香港以外，包括美國。</p>
       <ul>
         <li><strong>Google Firebase</strong>：登入。處理你的電郵地址、IP 位址及瀏覽器資料，伺服器在美國。（<a href="https://firebase.google.com/support/privacy" rel="noreferrer">私隱資料</a>）</li>
-        <li><strong>Cloudflare</strong>：伺服器、資料庫及照片的 AI 辨認。Cloudflare 表示不會用這些內容訓練 AI 模型。（<a href="https://developers.cloudflare.com/workers-ai/platform/privacy/" rel="noreferrer">說明</a>）</li>
+        <li><strong>Cloudflare</strong>：伺服器、資料庫、瀏覽統計及照片的 AI 辨認。Cloudflare 表示不會用照片等內容訓練 AI 模型。（<a href="https://developers.cloudflare.com/workers-ai/platform/privacy/" rel="noreferrer">說明</a>）</li>
         <li><strong>GitHub</strong>：寄存網頁檔案，會收到你的 IP 位址。</li>
         <li><strong>Airwallex</strong>：處理 FPS 付款及轉賬。會收到訂單編號、金額和書名，以及賣家的收款戶口名稱和 FPS 資料。</li>
         <li><strong>順豐速運</strong>：賣家寄書時，會把收件人的手機號碼和自提點交給順豐。</li>
