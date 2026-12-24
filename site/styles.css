@@ -1477,22 +1477,20 @@ a.tag-link:focus-visible {
   font-size: 28px;
   margin: 0 0 6px;
 }
+.shelf-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 12px;
+}
 .shelf-count {
   color: var(--text-soft);
-  margin: 0 0 14px;
+  margin: 0;
 }
 .shelf-count strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
-}
-.shelf-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.shelf-actions .btn {
-  cursor: pointer;
 }
 .shelf-share {
   display: flex;
@@ -1867,8 +1865,7 @@ a.tag-link:focus-visible {
 }
 /* A computer's file dialog ignores `capture`, so one button is enough. */
 @media (hover: hover) and (pointer: fine) {
-  .scan-camera,
-  .shelf-album {
+  .scan-camera {
     display: none;
   }
 }
