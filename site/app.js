@@ -4928,22 +4928,19 @@
     var total = Object.keys(sharedPrices || {}).reduce(function (n, k) { return n + (sharedPrices[k] || 0); }, 0);
     if (mine && Shelf.remote()) out.push('<div class="shelf-share" id="shelf-share" role="group" aria-label="分享書架" hidden></div>');
     out.push(
-      '<p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
+      '<div class="shelf-bar"><p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
         (priced ? ' · 已標價 <strong>' + fmt(priced) + '</strong> 本，合計 <strong>' + money(total, 'HKD') + '</strong>' : '') +
-        '</p>'
+        '</p>' +
+        (mine ? '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' : '') +
+        '</div>'
     );
     if (mine) {
       out.push(
-        '<div class="shelf-actions">' +
-          '<a class="btn primary" href="#/scan">新增</a>' +
-          '<button class="btn shelf-album" type="button" data-photo="album">選擇照片</button>' +
-          '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
-          '</div>' +
-          (Shelf.remote()
-            ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
-              '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
-              '<p class="shelf-note" id="shelf-public" hidden></p>'
-            : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
+        Shelf.remote()
+          ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
+            '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
+            '<p class="shelf-note" id="shelf-public" hidden></p>'
+          : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>'
       );
     } else {
       out.push('<p class="shelf-note">這是別人分享的書架，內容來自連結本身。</p>');
