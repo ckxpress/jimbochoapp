@@ -135,8 +135,15 @@ check('without a connection the app says so', offline === '/offline.html', offli
 await wait(3000);
 shot('6-offline');
 // It is sometimes killed on its way out, after writing the file (status 137).
-sh('rm -f /sdcard/window.xml; uiautomator dump /sdcard/window.xml || true');
-const seen = sh('cat /sdcard/window.xml');
+const windows = () => sh('rm -f /sdcard/window.xml; uiautomator dump /sdcard/window.xml >/dev/null || true; cat /sdcard/window.xml');
+let seen = windows();
+// Another app's "… isn't responding" box can come up in spite of the setting above.
+const waitButton = seen.match(/android:id\/aerr_wait"[^>]*bounds="\[(\d+),(\d+)\]/);
+if (waitButton) {
+  sh(`input tap ${Number(waitButton[1]) + 20} ${Number(waitButton[2]) + 20}`);
+  await wait(2000);
+  seen = windows();
+}
 // The page's own text is not in there: a WebView lists it only for a screen reader.
 check('and the launch screen makes way for it', seen.includes('webview') && !seen.includes('因為義') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-600));
 sh('cmd connectivity airplane-mode disable');
