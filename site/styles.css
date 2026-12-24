@@ -1152,6 +1152,19 @@ a.tag-link:focus-visible {
   overflow-x: auto;
   border: 1px solid var(--line);
 }
+.about h3 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.policy li {
+  margin-bottom: 8px;
+}
+.policy ul {
+  padding-left: 1.2em;
+}
+.policy {
+  overflow-wrap: break-word;
+}
 .credits {
   padding-left: 1.2em;
 }
