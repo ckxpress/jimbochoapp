@@ -37,7 +37,7 @@ The app is then `app/build/outputs/apk/release/app-release.apk`. Raise
 
 ## Building it for iPhone
 
-You need a Mac with Xcode 27, and Node 24. Run `npm install` and `npm run sync`
+You need a Mac with Xcode 26 or 27, and Node 24. Run `npm install` and `npm run sync`
 in `app/`, then open `ios/App/App.xcodeproj`.
 
 No Mac is needed for a version to give out: the workflow

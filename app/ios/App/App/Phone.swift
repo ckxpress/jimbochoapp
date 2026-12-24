@@ -105,7 +105,8 @@ class Phone: CAPPlugin, CAPBridgedPlugin {
         #endif
         do {
             try VNImageRequestHandler(data: photo).perform([request])
-            call.resolve(["codes": (request.results ?? []).compactMap(\.payloadStringValue)])
+            // One barcode can be found several times over.
+            call.resolve(["codes": Array(Set((request.results ?? []).compactMap(\.payloadStringValue)))])
         } catch {
             call.reject(error.localizedDescription, nil, error)
         }
