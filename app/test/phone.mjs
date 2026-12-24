@@ -141,7 +141,7 @@ const seen = sh('cat /sdcard/window.xml');
 check('and the launch screen makes way for it', seen.includes('webview') && !seen.includes('因為義') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-600));
 sh('cmd connectivity airplane-mode disable');
 const back = await until(`location.hash === '#/signin-confirm' && location.hash`, 90);
-check('and opens the same link once connected', back === '#/signin-confirm', back);
+check('and opens the same link once connected', back === '#/signin-confirm', back || await page(`[location.href, navigator.onLine, history.length].join()`).catch(String));
 
 // Named directly, as another app could. Newer Androids refuse this by themselves.
 try { sh(`am start -n ${APP}/.MainActivity -a android.intent.action.VIEW -d 'https://example.com/'`); } catch { /* refused */ }

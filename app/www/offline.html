@@ -29,8 +29,19 @@
         else if (history.length > 1) history.back();
         else location.replace('https://justbooks.store/');
       }
-      document.querySelector('button').addEventListener('click', again);
-      addEventListener('online', again);
+      function afresh() {
+        sessionStorage.removeItem('tries');
+        again();
+      }
+      document.querySelector('button').addEventListener('click', afresh);
+      addEventListener('online', afresh);
+      // A phone says it is online a little before anything can be reached, and
+      // then does not say it again: so that try may fail and end up back here.
+      var tries = Number(sessionStorage.getItem('tries')) || 0;
+      if (navigator.onLine && tries < 5) {
+        sessionStorage.setItem('tries', tries + 1);
+        setTimeout(again, 3000);
+      }
     </script>
   </body>
 </html>
