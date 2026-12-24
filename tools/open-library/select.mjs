@@ -86,6 +86,7 @@ await eachLine('editions', (line) => {
     publisher: (e.publishers || [])[0], date: e.publish_date, isbn,
   });
   if (!book || book.language !== 'en') return;
+  book.cover = coverOf(e);
   const rank = [
     editionReaders.get(number(/OL(\d+)M/, e.key)) || 0,
     (book.publisher ? 1 : 0) + (book.year ? 1 : 0),
@@ -95,6 +96,11 @@ await eachLine('editions', (line) => {
   if (held && !better(rank, held.rank)) return;
   best.set(work, { book, rank, authors: authorKeys(e) });
 });
+
+// The number of its first picture. Missing ones are left as null or -1.
+function coverOf(edition) {
+  return (edition.covers || []).find((id) => id > 0) || 0;
+}
 
 function better(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];

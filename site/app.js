@@ -2875,10 +2875,16 @@
      ever refused. */
   var THREEOOK_THUMB = /^https:\/\/static\.like\.co\/thumbnail\/\?url=[^\s]*[?&]width=300$/;
 
+  /* The same for the English titles: M is about 180px wide, L up to 500. */
+  var OPENLIBRARY_COVER = /^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-M\.jpg$/;
+
   function coverSources(row, large) {
     if (row.cover) {
       if (large && THREEOOK_THUMB.test(row.cover)) {
         return [row.cover.replace(/width=300$/, 'width=600'), row.cover];
+      }
+      if (large && OPENLIBRARY_COVER.test(row.cover)) {
+        return [row.cover.replace(/-M\.jpg$/, '-L.jpg'), row.cover];
       }
       return [row.cover];
     }
@@ -5154,7 +5160,7 @@
     out.push(
       '<p>原始紀錄並不包含封面。封面已於製作資料時逐一以 ISBN 向 Google Books 查證' +
         (manifest.coversFound ? '，當中 ' + fmt(manifest.coversFound) + ' 項找到封面' : '') +
-        '，其餘自動生成，瀏覽時不會再逐本查詢。香港出版的書刊大多未被掃描收錄：本目錄以上市公司年報、教科書及政府刊物為主，Open Library 幾乎沒有香港 ISBN，而有收錄的網上書店則拒絕程式存取。</p>'
+        '，其餘自動生成，瀏覽時不會再逐本查詢。英文書的封面則直接由 <a href="https://openlibrary.org/" rel="noreferrer">Open Library</a> 載入，未能載入時以自動生成的封面代替。香港出版的書刊大多未被掃描收錄：本目錄以上市公司年報、教科書及政府刊物為主，Open Library 幾乎沒有香港 ISBN，而有收錄的網上書店則拒絕程式存取。</p>'
     );
     out.push('</div>');
 
@@ -5210,7 +5216,7 @@
         '使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：' +
         a('https://data.gov.tw/license', 'https://data.gov.tw/license') + '</li>' +
       '<li>國家圖書館館藏書目資訊，及全國圖書書目資訊網（NBINet）圖書聯合目錄。</li>' +
-      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄及英文書資料，' +
+      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄、英文書資料及英文書封面，' +
         a('https://openlibrary.org/developers/licensing', '授權說明') + '。</li>' +
       '<li>' + a('https://3ook.com/', '3ook.com') + '、' +
         a('https://kubrick.com.hk/kubrick-publication.html', 'Kubrick') + ' 及' +
