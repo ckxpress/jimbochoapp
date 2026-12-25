@@ -709,6 +709,24 @@ env.OPEN_SIGNUP = '';
   r = await call('GET', '/api/me', N);
   check('a member stays a member without the invite', r.status === 200, r);
 
+  // The page asks for several things at once after the first sign-in: here
+  // one request joins while another is between its two looks at the database.
+  const P = await token('newcomer-p', 'p@example.com');
+  const DB = env.DB;
+  let other = null;
+  env.DB = Object.create(DB, { prepare: { value: (sql) => {
+    const st = DB.prepare(sql);
+    if (other || !sql.startsWith('SELECT * FROM invites')) return st;
+    return { bind: (...a) => ({ first: async () => {
+      env.DB = DB;
+      other = await callInv('GET', '/api/me', P, codes[1]);
+      return st.bind(...a).first();
+    } }) };
+  } } });
+  r = await callInv('GET', '/api/me/shelf', P, codes[1]);
+  env.DB = DB;
+  check('requests sent together by a newcomer are all let in', other && other.status === 200 && r.status === 200, { other, r });
+
   for (let i = 0; i < 5; i++) r = await call('POST', '/api/me/invites', K);
   check('an admin has no limit', r.status === 200 && r.json.left === null && r.json.invites.length === 5, r.json);
   r = await worker.fetch(new Request('https://api.test/api/me', { method: 'OPTIONS', headers: { origin: 'https://justbooks.store' } }), env, {});

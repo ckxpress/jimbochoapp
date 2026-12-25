@@ -192,7 +192,9 @@ async function authenticate(ctx) {
       // what makes them a member here is an unused invite, spent on joining.
       const code = String(ctx.request.headers.get('x-invite') || '').trim().slice(0, 40);
       const invite = code && await env.DB.prepare('SELECT * FROM invites WHERE code = ?').bind(code).first();
-      if (!invite || invite.used_by) throw new AuthError(INVITE_ONLY + (invite ? ': this invite has been used' : ''), 403);
+      // Used by this very person is fine: another of the requests the page
+      // opens with has just spent it.
+      if (!invite || (invite.used_by && invite.used_by !== claims.uid)) throw new AuthError(INVITE_ONLY + (invite ? ': this invite has been used' : ''), 403);
       await env.DB.batch([
         env.DB.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL').bind(claims.uid, at, code),
         create,

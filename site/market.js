@@ -146,15 +146,18 @@
      failure other than a clear no lets the email go, since the API checks
      again after sign-in. */
   function mayJoin(email) {
-    var invite = localStorage.getItem(INVITE) || '';
+    var invite = localStorage.getItem(INVITE) || refusedInvite;
     return call('POST', '/api/signin-check', { email: email, invite: invite }, false).catch(function (err) {
       if (err.status === 429) throw new Error('嘗試次數太多，請一小時後再試。');
       if (err.status !== 403) return;
-      if (invite) localStorage.removeItem(INVITE); // used or withdrawn
+      // Used or withdrawn. Asked about again if they press again, so that the
+      // answer stays the same instead of turning into "no account".
+      refusedInvite = invite;
+      localStorage.removeItem(INVITE);
       throw new Error(
-        (/used/.test(err.message) ? '這條邀請連結已經有人用過了，而這個電郵未有帳戶。' :
+        (/used/.test(err.message) ? '這條邀請連結已經有人用過了（每條只限一人使用），而這個電郵未有帳戶。' :
           invite ? '這條邀請連結無效，而這個電郵未有帳戶。' : '這個電郵未有帳戶。') +
-        '義守書店目前只限受邀加入，請向已加入的書友索取邀請連結。');
+        '義守書店目前只限受邀加入，請向已加入的書友索取' + (invite ? '新的' : '') + '邀請連結。');
     });
   }
 
@@ -397,6 +400,7 @@
 
   var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/add'];
   var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
+  var refusedInvite = ''; // the one the API just turned down, see mayJoin
   var pendingCode = '';
   var pendingApp = ''; // where to finish it instead, see appLink
 
@@ -425,9 +429,16 @@
     if (m) return renderInvite(box, decodeURIComponent(m[1]));
   }
 
+  /* A chat app takes whatever follows an address without a space, such as
+     「。」 or the next words, as part of the link. Codes are a-z and 0-9. */
+  function keepInvite(text) {
+    var code = /^[0-9a-z]*/.exec(text.trim().toLowerCase())[0].slice(0, 40);
+    if (code) localStorage.setItem(INVITE, code);
+  }
+
   /* #/invite/<code>: keep the code, then sign in as usual. */
   function renderInvite(box, code) {
-    localStorage.setItem(INVITE, code.slice(0, 40));
+    keepInvite(code);
     if (signedIn()) {
       box.innerHTML = '<h1>邀請</h1><p>你已經登入，不需要邀請。<a href="#/me">前往我的帳戶</a></p>';
       return;
@@ -460,6 +471,7 @@
         status.textContent = '已寄出。請打開電郵中的連結完成登入（可能在垃圾郵件匣）。';
       }, function (err) {
         status.textContent = err.message;
+        if (refusedInvite) box.querySelector('h1').textContent = '登入'; // not invited after all
       }).then(function () { btn.disabled = false; });
     });
   }
@@ -1504,7 +1516,7 @@
     if (!code && nested) {
       try { code = new URL(nested).searchParams.get('invite'); } catch (e) { /* not a URL */ }
     }
-    if (code) localStorage.setItem(INVITE, code.slice(0, 40));
+    if (code) keepInvite(code);
   }
 
   function init(manifest) {
