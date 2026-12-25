@@ -1152,6 +1152,19 @@ a.tag-link:focus-visible {
   overflow-x: auto;
   border: 1px solid var(--line);
 }
+.about h3 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.policy li {
+  margin-bottom: 8px;
+}
+.policy ul {
+  padding-left: 1.2em;
+}
+.policy {
+  overflow-wrap: break-word;
+}
 .credits {
   padding-left: 1.2em;
 }
@@ -1420,27 +1433,18 @@ a.tag-link:focus-visible {
   gap: 24px;
   max-width: 1360px;
   margin: 0 auto;
-  padding: 18px 20px 0;
+  padding: 12px 20px 0;
 }
 .my-tabs[hidden] {
   display: none;
 }
 .my-tabs a {
-  padding: 6px 0 8px;
+  padding: 12px 0 8px; /* tall enough to tap */
   border-bottom: 2px solid transparent;
-  font: 600 22px/1.3 var(--serif);
+  font: 600 16px/1.3 var(--serif); /* the size of a book title on the shelf */
   color: var(--text-faint);
   text-decoration: none;
   white-space: nowrap;
-}
-/* The narrowest phones: three tabs still on one line. */
-@media (max-width: 359px) {
-  .my-tabs {
-    gap: 18px;
-  }
-  .my-tabs a {
-    font-size: 19px;
-  }
 }
 .my-tabs .badge {
   font: 11px/1.6 var(--sans);
@@ -1473,22 +1477,20 @@ a.tag-link:focus-visible {
   font-size: 28px;
   margin: 0 0 6px;
 }
+.shelf-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 12px;
+}
 .shelf-count {
   color: var(--text-soft);
-  margin: 0 0 14px;
+  margin: 0;
 }
 .shelf-count strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
-}
-.shelf-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.shelf-actions .btn {
-  cursor: pointer;
 }
 .shelf-share {
   display: flex;
@@ -1863,8 +1865,7 @@ a.tag-link:focus-visible {
 }
 /* A computer's file dialog ignores `capture`, so one button is enough. */
 @media (hover: hover) and (pointer: fine) {
-  .scan-camera,
-  .shelf-album {
+  .scan-camera {
     display: none;
   }
 }

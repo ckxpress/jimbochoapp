@@ -445,7 +445,8 @@
       '<form class="mk-form" id="mk-signin">' +
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
       '<button class="btn primary" type="submit">寄出登入連結</button>' +
-      '</form><p class="mk-status" id="mk-status"></p>';
+      '</form><p class="mk-status" id="mk-status"></p>' +
+      '<p class="mk-faint">我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>';
     var form = box.querySelector('#mk-signin');
     form.email.value = localStorage.getItem(PENDING) || '';
     form.addEventListener('submit', function (e) {

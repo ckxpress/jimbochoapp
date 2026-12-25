@@ -512,7 +512,7 @@ async function main() {
   }
   written++;
 
-  const urls = [ORIGIN + '/', ORIGIN + '/browse/']
+  const urls = [ORIGIN + '/', ORIGIN + '/browse/', ORIGIN + '/privacy']
     .concat(scopes.map((s) => ORIGIN + href(s.dir)));
   fs.writeFileSync(path.join(DEST, 'sitemap-pages.xml'), sitemap(urls));
 

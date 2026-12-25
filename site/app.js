@@ -2875,10 +2875,16 @@
      ever refused. */
   var THREEOOK_THUMB = /^https:\/\/static\.like\.co\/thumbnail\/\?url=[^\s]*[?&]width=300$/;
 
+  /* The same for the English titles: M is about 180px wide, L up to 500. */
+  var OPENLIBRARY_COVER = /^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-M\.jpg$/;
+
   function coverSources(row, large) {
     if (row.cover) {
       if (large && THREEOOK_THUMB.test(row.cover)) {
         return [row.cover.replace(/width=300$/, 'width=600'), row.cover];
+      }
+      if (large && OPENLIBRARY_COVER.test(row.cover)) {
+        return [row.cover.replace(/-M\.jpg$/, '-L.jpg'), row.cover];
       }
       return [row.cover];
     }
@@ -4922,22 +4928,19 @@
     var total = Object.keys(sharedPrices || {}).reduce(function (n, k) { return n + (sharedPrices[k] || 0); }, 0);
     if (mine && Shelf.remote()) out.push('<div class="shelf-share" id="shelf-share" role="group" aria-label="分享書架" hidden></div>');
     out.push(
-      '<p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
+      '<div class="shelf-bar"><p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
         (priced ? ' · 已標價 <strong>' + fmt(priced) + '</strong> 本，合計 <strong>' + money(total, 'HKD') + '</strong>' : '') +
-        '</p>'
+        '</p>' +
+        (mine ? '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' : '') +
+        '</div>'
     );
     if (mine) {
       out.push(
-        '<div class="shelf-actions">' +
-          '<a class="btn primary" href="#/scan">新增</a>' +
-          '<button class="btn shelf-album" type="button" data-photo="album">選擇照片</button>' +
-          '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' +
-          '</div>' +
-          (Shelf.remote()
-            ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
-              '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
-              '<p class="shelf-note" id="shelf-public" hidden></p>'
-            : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>')
+        Shelf.remote()
+          ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
+            '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
+            '<p class="shelf-note" id="shelf-public" hidden></p>'
+          : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>'
       );
     } else {
       out.push('<p class="shelf-note">這是別人分享的書架，內容來自連結本身。</p>');
@@ -5154,7 +5157,7 @@
     out.push(
       '<p>原始紀錄並不包含封面。封面已於製作資料時逐一以 ISBN 向 Google Books 查證' +
         (manifest.coversFound ? '，當中 ' + fmt(manifest.coversFound) + ' 項找到封面' : '') +
-        '，其餘自動生成，瀏覽時不會再逐本查詢。香港出版的書刊大多未被掃描收錄：本目錄以上市公司年報、教科書及政府刊物為主，Open Library 幾乎沒有香港 ISBN，而有收錄的網上書店則拒絕程式存取。</p>'
+        '，其餘自動生成，瀏覽時不會再逐本查詢。英文書的封面則直接由 <a href="https://openlibrary.org/" rel="noreferrer">Open Library</a> 載入，未能載入時以自動生成的封面代替。香港出版的書刊大多未被掃描收錄：本目錄以上市公司年報、教科書及政府刊物為主，Open Library 幾乎沒有香港 ISBN，而有收錄的網上書店則拒絕程式存取。</p>'
     );
     out.push('</div>');
 
@@ -5210,7 +5213,7 @@
         '使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：' +
         a('https://data.gov.tw/license', 'https://data.gov.tw/license') + '</li>' +
       '<li>國家圖書館館藏書目資訊，及全國圖書書目資訊網（NBINet）圖書聯合目錄。</li>' +
-      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄及英文書資料，' +
+      '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄、英文書資料及英文書封面，' +
         a('https://openlibrary.org/developers/licensing', '授權說明') + '。</li>' +
       '<li>' + a('https://3ook.com/', '3ook.com') + '、' +
         a('https://kubrick.com.hk/kubrick-publication.html', 'Kubrick') + ' 及' +
@@ -5227,6 +5230,7 @@
       ' 項紀錄 · 製作於 ' +
       escapeHtml(String(manifest.generatedAt || '').slice(0, 10)) +
       ' · <a href="#/about">資料說明及來源</a>' +
+      ' · <a href="/privacy">私隱政策</a>' +
       '<span class="build" id="build-id"></span>';
 
     renderBuildId();
