@@ -103,8 +103,8 @@ const front = sh('dumpsys activity activities | grep -m1 -E "topResumedActivity|
 check('拍照 opens the camera, not a file list', /camera/i.test(front) && !/documentsui/i.test(front), front);
 shot('3-camera');
 sh(`am start -n ${APP}/.MainActivity`);
-sh('input keyevent KEYCODE_BACK');
-await wait(2000);
+// A key or link sent before a window can take it counts as the app not responding.
+for (let i = 0; i < 30 && !sh('dumpsys window | grep mCurrentFocus || true').includes(APP); i++) await wait(1000);
 
 open('https://justbooks.store/isbn/9786267792230');
 check('a book link opens in the app', String(await until(`location.pathname.startsWith('/isbn/') && document.title.length > 0 && location.pathname`)).startsWith('/isbn/'));
