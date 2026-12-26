@@ -19,6 +19,12 @@ reads('several authors', {
   'Kwok-kan Tam & Wimal Dissanayake.': 'Kwok-kan Tam | Wimal Dissanayake',
   '朗天, 廖偉棠和鄧小樺等': '朗天 | 廖偉棠 | 鄧小樺',
   '三毛, 三毛著.': '三毛',
+  '巴刻（J. I. Packer） 著，黃文祐 譯': '巴刻（J. I. Packer） | 黃文祐',
+  '法蘭西斯．達爾文（Francis Darwin）著 秦浚哲 譯': '法蘭西斯．達爾文（Francis Darwin） | 秦浚哲',
+  '莊陳有口述，江瓊珠撰文': '莊陳有 | 江瓊珠',
+  '吳載昶，王金峰編著': '吳載昶 | 王金峰',
+  '武論尊, 原哲夫;Dixon': '武論尊 | 原哲夫 | Dixon',
+  '編輯心裡苦，但編輯不說': '編輯心裡苦，但編輯不說',
 });
 reads('one name with commas or "and" in it', {
   'Zylox-Tonbridge Medical Technology Co., Ltd.': 'Zylox-Tonbridge Medical Technology Co. Ltd.',
