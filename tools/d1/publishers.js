@@ -16,24 +16,16 @@
  * not merged with its other spellings.
  */
 
-const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { makeReader } = require('./remote.js');
+const { lit, batch, apply } = require('./statements.js');
 const { mainNames, registrant } = require('../publishers/names.js');
 const { scopeSlug } = require('../../site/scope-path.js');
 
-const ROOT = path.join(__dirname, '..', '..');
-const OUT = path.join(ROOT, 'build', 'd1', 'publishers');
 const SCHEMA = path.join(__dirname, 'publishers.sql');
 
 // Three short columns, so a page can be far larger than one of whole books.
 const PAGE = 50000;
-// D1 takes statements of up to 100 KB.
-const STATEMENT_BYTES = 80000;
-const STATEMENTS_PER_FILE = 25;
-
-const lit = (v) => (typeof v === 'number' ? String(v) : "'" + String(v).replace(/'/g, "''") + "'");
 
 function readBooks(reader) {
   const publishers = new Map();
@@ -80,21 +72,11 @@ function statements(held, want) {
     return !h || h.slug !== w.slug || h.main !== w.main || h.total !== w.total;
   });
   const dels = [...held.keys()].filter((name) => !want.has(name));
-  const out = [];
-  const batch = (values, open, close) => {
-    let part = [];
-    let bytes = 0;
-    const flush = () => { if (part.length) out.push(open + part.join(',') + close); part = []; bytes = 0; };
-    for (const v of values) {
-      if (bytes + Buffer.byteLength(v) > STATEMENT_BYTES) flush();
-      part.push(v);
-      bytes += Buffer.byteLength(v) + 1;
-    }
-    flush();
-  };
-  batch(dels.map(lit), 'DELETE FROM publishers WHERE name IN (', ');');
-  batch(sets.map((s) => '(' + [s.name, s.slug, s.main, s.total].map(lit).join(',') + ')'),
-    'INSERT OR REPLACE INTO publishers (name, slug, main, total) VALUES ', ';');
+  const out = [
+    ...batch(dels.map(lit), 'DELETE FROM publishers WHERE name IN (', ');'),
+    ...batch(sets.map((s) => '(' + [s.name, s.slug, s.main, s.total].map(lit).join(',') + ')'),
+      'INSERT OR REPLACE INTO publishers (name, slug, main, total) VALUES ', ';'),
+  ];
   return { sql: out, sets: sets.length, dels: dels.length };
 }
 
@@ -120,17 +102,7 @@ function main(args) {
     plan.sets.toLocaleString('en-US') + ' rows to write, ' + plan.dels.toLocaleString('en-US') + ' to remove');
   if (args.includes('--dry') || against) return;
 
-  const run = (file) => execFileSync('npx',
-    ['-y', 'wrangler@4', 'd1', 'execute', dbName, '--remote', '--yes', '--file=' + file],
-    { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
-  run(SCHEMA);
-  fs.rmSync(OUT, { recursive: true, force: true });
-  fs.mkdirSync(OUT, { recursive: true });
-  for (let i = 0; i < plan.sql.length; i += STATEMENTS_PER_FILE) {
-    const file = path.join(OUT, String(i / STATEMENTS_PER_FILE).padStart(4, '0') + '.sql');
-    fs.writeFileSync(file, plan.sql.slice(i, i + STATEMENTS_PER_FILE).join('\n') + '\n');
-    run(file);
-  }
+  apply(dbName, 'publishers', SCHEMA, plan.sql);
 }
 
 if (require.main === module) main(process.argv.slice(2));

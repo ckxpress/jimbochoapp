@@ -5,6 +5,7 @@
 import BookUrl from '../../site/book-url.js';
 import Outside from '../../tools/d1/outside.js';
 import BookFormat from '../../tools/lib/format.js';
+import Card from '../../tools/lib/card.js';
 import docCodec from '../../tools/lib/doc-codec.js';
 import { normalize as N } from './record.js';
 
@@ -12,9 +13,6 @@ export const COLUMNS =
   'b.id, b.dataset, b.title, b.parallel_title, b.subtitle, b.authors, b.publisher,' +
   ' b.year, b.isbn, b.classification, b.language, b.series, b.ref, b.src,' +
   ' b.price, b.currency, b.forsale, b.cover';
-
-// Only what telling books apart needs.
-const NAMING = 'b.id, b.dataset, b.title, b.parallel_title, b.subtitle, b.isbn';
 
 // The most records one ISBN has is 166 (Halsbury's Laws of Hong Kong).
 const SHARED_MAX = 400;
@@ -65,7 +63,7 @@ const numbered = (id, numbers) => (numbers.has(id) ? BookUrl.numberKey(numbers.g
 /** isbn -> every record that carries it. */
 async function sharing(env, isbns) {
   const rows = await inChunks(env, [...new Set(isbns)], (holes) =>
-    'SELECT ' + NAMING + ' FROM books b WHERE b.isbn IN (' + holes + ')');
+    'SELECT ' + COLUMNS + ' FROM books b WHERE b.isbn IN (' + holes + ')');
   const out = new Map();
   for (const r of rows) {
     if (!out.has(r.isbn)) out.set(r.isbn, []);
@@ -82,14 +80,49 @@ async function inflate(hex) {
 }
 
 /**
- * id -> what each of `rows` is a copy of (tools/lib/format.js), '' where its
- * record does not say. `shared` is every record of their ISBNs, by ISBN. Read
- * from the details, so it needs no column that a sync would have to fill.
+ * id -> the book each of `rows` belongs to, as its formats: the leading one
+ * first, each a list of the records that share its ISBN, representative first.
+ * Which ISBNs are one book is in `editions` (tools/lib/editions.js).
  */
-async function formatsOf(env, rows, shared) {
-  const known = new Map([...[...shared.values()].flat(), ...rows].map((r) => [r.id, r]));
+async function booksOfRows(env, rows) {
+  const shared = await sharing(env, rows.map(BookUrl.isbnOf).filter(Boolean));
+  const unitOf = (row) => {
+    const same = BookUrl.isbnOf(row) && BookUrl.sameBook(shared.get(row.isbn) || [row], row.id);
+    return same ? same.records : [row];
+  };
+  const units = new Map(rows.map((row) => [row.id, unitOf(row)]));
+
+  let members = [];
+  try {
+    members = await inChunks(env, [...new Set([...units.values()].map((u) => u[0].id))], (holes) =>
+      'SELECT DISTINCT m.lead, ' + COLUMNS + ' FROM editions e JOIN editions m ON m.lead = e.lead' +
+      ' JOIN books b ON b.id = m.id WHERE e.id IN (' + holes + ')');
+  } catch (err) {
+    if (!missingTable(err)) throw err;
+  }
+  const more = [...new Set(members.map(BookUrl.isbnOf))].filter((isbn) => isbn && !shared.has(isbn));
+  for (const [isbn, found] of await sharing(env, more)) shared.set(isbn, found);
+
+  const byLead = new Map();
+  const leadOf = new Map();
+  for (const { lead, ...row } of members) {
+    if (leadOf.has(row.id)) continue;
+    leadOf.set(row.id, lead);
+    if (!byLead.has(lead)) byLead.set(lead, []);
+    byLead.get(lead)[row.id === lead ? 'unshift' : 'push'](unitOf(row));
+  }
+  return new Map([...units].map(([id, unit]) => {
+    const book = byLead.get(leadOf.get(unit[0].id));
+    // Not if the table is older than the books, and its lead is gone.
+    const whole = book && book[0][0].id === leadOf.get(unit[0].id);
+    return [id, whole ? book : [unit]];
+  }));
+}
+
+/** id -> the details of each of `rows` that has some. */
+async function docsOf(env, rows) {
   // Neither of these has a row in docs.
-  const ids = [...known.keys()].filter((id) => !/^(community|open-library):/.test(id));
+  const ids = [...new Set(rows.map((r) => r.id))].filter((id) => !/^(community|open-library):/.test(id));
   let docs = [];
   try {
     docs = await inChunks(env, ids, (holes) =>
@@ -97,54 +130,101 @@ async function formatsOf(env, rows, shared) {
   } catch (err) {
     if (!missingTable(err)) throw err;
   }
-  const own = new Map(await Promise.all(docs.filter((d) => d.doc && known.has(d.id)).map(async (d) =>
-    [d.id, BookFormat.of(known.get(d.id), await inflate(d.doc).catch(() => null))])));
-  return new Map(rows.map((row) => {
-    const others = (shared.get(row.isbn) || []).filter((r) => r.id !== row.id).map((r) => own.get(r.id));
-    return [row.id, BookFormat.settle(own.get(row.id) || '', others)];
-  }));
+  return new Map(await Promise.all(docs.filter((d) => d.doc).map(async (d) => [d.id, await inflate(d.doc).catch(() => null)])));
 }
 
-/** Adds to each row its `format`, and `path`: its key, which BookUrl.at() makes an address. */
-export async function withPaths(env, rows) {
-  const shared = await sharing(env, rows.map(BookUrl.isbnOf).filter(Boolean));
-  const own = new Map(); // id -> the record that represents its book
-  for (const row of rows) {
-    const same = BookUrl.isbnOf(row) && BookUrl.sameBook(shared.get(row.isbn) || [row], row.id);
-    if (!same) own.set(row.id, row.id);
-    else if (!same.first) own.set(row.id, same.records[0].id);
-  }
-  const [numbers, formats] = await Promise.all([
-    own.size ? numbersOf(env, [...new Set(own.values())]) : new Map(),
-    formatsOf(env, rows, shared),
-  ]);
-  return rows.map((row) => ({
-    ...row,
-    format: formats.get(row.id),
-    path: own.has(row.id) ? numbered(own.get(row.id), numbers) : row.isbn,
+/** id -> { card, path } of the book each of `rows` belongs to. */
+async function cardsOf(env, rows) {
+  const books = await booksOfRows(env, rows);
+  const distinct = [...new Map([...books.values()].map((units) => [units[0][0].id, units])).values()];
+  const [docs, paths] = await Promise.all([docsOf(env, distinct.flat(2)), pathsOf(env, distinct.map((u) => u[0]))]);
+  const cards = new Map(distinct.map((units) => {
+    const id = units[0][0].id;
+    return [id, { ...Card.cardOf(units, (r) => docs.get(r.id)), path: paths.get(id) }];
   }));
+  return { books, docs, cards: new Map(rows.map((row) => [row.id, cards.get(books.get(row.id)[0][0].id)])) };
+}
+
+/** The key of each book, by the id of the record that represents it. */
+async function pathsOf(env, units) {
+  const isFirst = (unit) => BookUrl.isbnOf(unit[0]);
+  const shared = await sharing(env, units.map(isFirst).filter(Boolean));
+  const own = units.map((u) => u[0]).filter((row) => {
+    const same = BookUrl.isbnOf(row) && BookUrl.sameBook(shared.get(row.isbn) || [row], row.id);
+    return !same || !same.first;
+  });
+  const numbers = own.length ? await numbersOf(env, own.map((r) => r.id)) : new Map();
+  const apart = new Set(own.map((r) => r.id));
+  return new Map(units.map(([row]) => [row.id, apart.has(row.id) ? numbered(row.id, numbers) : row.isbn]));
+}
+
+/**
+ * Each row as it is, with its own `format` and the `path` of its book's page:
+ * its key, which BookUrl.at() makes an address. For what names a particular
+ * record, such as a shelf or a barcode that was scanned.
+ */
+export async function withPaths(env, rows) {
+  const { books, docs, cards } = await cardsOf(env, rows);
+  return rows.map((row) => {
+    const unit = books.get(row.id).find((u) => u.some((r) => r.id === row.id));
+    const of = (r) => BookFormat.of(r, docs.get(r.id));
+    return { ...row, format: BookFormat.settle(of(row), unit.map(of)) || BookFormat.ASSUMED, path: cards.get(row.id).path };
+  });
+}
+
+/** One row for each book among `rows`, whichever of its formats they are. */
+export async function asBooks(env, rows) {
+  const { cards } = await cardsOf(env, rows);
+  const out = new Map();
+  for (const row of rows) {
+    const { isbns, ...card } = cards.get(row.id);
+    const had = out.get(card.id);
+    if (!had) out.set(card.id, row.holders ? { ...card, holders: row.holders } : card);
+    else if (row.holders) had.holders = (had.holders || 0) + row.holders;
+  }
+  return [...out.values()];
 }
 
 /** id -> the ids of every record of the same book, itself included. */
 export async function sameBookIds(env, ids) {
   const rows = await inChunks(env, [...new Set(ids)], (holes) =>
-    'SELECT ' + NAMING + ' FROM books b WHERE b.id IN (' + holes + ')');
-  const shared = await sharing(env, rows.map(BookUrl.isbnOf).filter(Boolean));
-  const out = new Map(ids.map((id) => [id, [id]]));
-  for (const row of rows) {
-    const same = BookUrl.isbnOf(row) && BookUrl.sameBook(shared.get(row.isbn), row.id);
-    if (same) out.set(row.id, same.records.map((r) => r.id));
+    'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + holes + ')');
+  const books = await booksOfRows(env, rows);
+  return new Map(ids.map((id) => [id, books.has(id) ? books.get(id).flat().map((r) => r.id) : [id]]));
+}
+
+/**
+ * The ISBNs to search for when someone searches for one. A record may name
+ * more ISBNs than the one it is indexed by, and people type hyphens and the
+ * older ten digits. Null when the search is not for an ISBN.
+ */
+export async function isbnSearch(env, match) {
+  const typed = match.replace(/ AND |["*]/g, '');
+  if (!/^(97[89]\d{10}|\d{9}[\dx])$/i.test(typed)) return null;
+  const { isbn } = BookUrl.parse(typed);
+  if (!isbn) return null;
+  const more = await recordsNaming(env, isbn);
+  return [isbn, ...new Set(more.map((r) => r.isbn).filter(Boolean))].map((s) => '"' + s + '"').join(' OR ');
+}
+
+/** Records that give this ISBN only among their details. */
+async function recordsNaming(env, isbn) {
+  try {
+    return await all(env, 'SELECT b.id, b.isbn FROM other_isbns o JOIN books b ON b.id = o.id WHERE o.isbn = ? LIMIT 40', [isbn]);
+  } catch (err) {
+    if (missingTable(err)) return [];
+    throw err;
   }
-  return out;
 }
 
 /**
  * Everything a book page shows, for whatever key was asked: an ISBN,
  * a number, or a record's id.
  *
- *   row      the book, one record filled in from the others of the same book
+ *   row      the book: tools/lib/card.js, led by the paperback
  *   doc      its deflated details as hex, or `full` for one a reader added
- *   path     its own key; differs from the key when the page has moved
+ *   path     its own key; differs from the key when the page has moved, or
+ *            the key names another of its formats
  *   same     the records combined into it, itself first
  *   siblings other books carrying the same ISBN, each with its path
  *
@@ -153,7 +233,7 @@ export async function sameBookIds(env, ids) {
 export async function findBook(env, key) {
   const want = BookUrl.parse(key);
   let id = want.id;
-  let rows;
+  let row = null;
   if (want.number) {
     const hit = await all(env, 'SELECT id FROM book_numbers WHERE n = ?', [want.number])
       .catch((err) => { if (missingTable(err)) return []; throw err; });
@@ -161,32 +241,28 @@ export async function findBook(env, key) {
     id = hit[0].id;
   }
   if (want.isbn) {
-    rows = await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.isbn = ? LIMIT ' + SHARED_MAX, [want.isbn]);
-    if (!rows.length) return null;
-  } else {
-    rows = await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id = ?', [id]);
-    if (!rows.length) return null;
-    const isbn = BookUrl.isbnOf(rows[0]);
-    if (isbn) rows = await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.isbn = ? LIMIT ' + SHARED_MAX, [isbn]);
+    const rows = await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.isbn = ? LIMIT ' + SHARED_MAX, [want.isbn]);
+    if (rows.length) row = BookUrl.books(rows)[0][0];
+    else id = ((await recordsNaming(env, want.isbn))[0] || {}).id;
   }
+  if (!row && id) row = (await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id = ?', [id]))[0];
+  if (!row) return null;
 
-  const books = BookUrl.isbnOf(rows[0]) ? BookUrl.books(rows) : [rows];
-  const at = want.isbn ? 0 : Math.max(0, books.findIndex((b) => b.some((r) => r.id === id)));
-  const mine = books[at];
+  const { books, cards } = await cardsOf(env, [row]);
+  const units = books.get(row.id);
+  const { path, ids, ...card } = cards.get(row.id);
+  const lead = units[0][0];
+
   // One address per book: the other volumes of a set, each once.
-  const others = books.filter((b, i) => i !== at).map((b) => b[0]);
-  const [numbers, formats] = await Promise.all([
-    numbersOf(env, books.map((b) => b[0].id)),
-    formatsOf(env, [mine[0]], new Map(BookUrl.isbnOf(mine[0]) ? [[mine[0].isbn, rows]] : [])),
-  ]);
-  const pathOf = (i) => (i === 0 && BookUrl.isbnOf(rows[0])) || numbered(books[i][0].id, numbers);
-
+  const shared = BookUrl.isbnOf(lead) ? (await sharing(env, [lead.isbn])).get(lead.isbn) : [lead];
+  const others = BookUrl.isbnOf(lead) ? BookUrl.books(shared).filter((b) => b[0].id !== lead.id) : [];
+  const paths = await pathsOf(env, others);
   return {
-    row: { ...BookUrl.combine(mine), format: formats.get(mine[0].id) },
-    ...(await details(env, mine[0])),
-    path: pathOf(at),
-    same: mine,
-    siblings: others.map((r) => ({ ...r, path: pathOf(books.findIndex((b) => b[0] === r)) })),
+    row: card,
+    ...(await details(env, lead)),
+    path,
+    same: units.flat(),
+    siblings: others.map(([r]) => ({ ...r, path: paths.get(r.id) })),
   };
 }
 

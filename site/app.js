@@ -47,12 +47,11 @@
      order at all — so it starts from 0 there and the spread's own books are
      dropped as they come round. */
   var browseOffset = 0;
-  /* Cards on screen that a later page's duplicate can be folded into, keyed by
-     dedupeKey(). Cleared whenever the grid is, and carried across appends:
-     infinite scroll means the second copy of a book can arrive sixty results
-     after the first, and a fold that only looked within one page would miss
-     most of them. */
-  var shown = new Map();
+  /* What is on screen, by dedupeKey(), so that a second record of a book is
+     not another card. The API answers one row for each book already; this is
+     for the backends that only know records. Cleared whenever the grid is, and
+     carried across appends. */
+  var shown = new Set();
   var totalBooks = 0;
   // Whether the Chinese filter is the site's doing rather than the reader's.
   var openedInChinese = false;
@@ -67,13 +66,6 @@
   var source = null; // JsonSource or SqliteSource, chosen by the manifest
   var renderToken = 0; // guards against out-of-order async renders
 
-  /* Whether records that are indistinguishable on screen share a card — see
-     site/dedupe.js for what counts as indistinguishable. On by default,
-     because the duplication is an artefact of how the catalogue is stored and
-     not something a reader asked to see. Off is a real answer, so it is a
-     setting on 資料說明 rather than a constant: a reader checking what the
-     catalogue actually holds wants every record, one card each. */
-  var grouping = localStorage.getItem('grouping') !== 'off';
   var lastWritten = null; // the hash this app wrote, to skip echoing it back
   var dbFallbackReason = ''; // set when the database was rejected and JSON took over
 
@@ -1197,6 +1189,7 @@
           if (data.facetScan) ApiSource._scan = data.facetScan;
           return {
             rows: data.rows.map(mapSqlRow),
+            taken: data.taken,
             total: data.total,
             exact: data.totalExact !== false,
           };
@@ -1280,7 +1273,7 @@
         if (!data.error && !data.row && !data.siblings && !BookUrl.parse(key).id) return null;
         if (data.error || !data.row) throw new Error(data.error || 'not in D1');
         var record = data.full
-          ? Object.assign({}, data.full, { cover: data.row.cover ? { url: data.row.cover } : data.full.cover })
+          ? Object.assign({}, data.full, { format: data.row.format, editions: data.row.isbns, cover: data.row.cover ? { url: data.row.cover } : data.full.cover })
           : data.doc
             ? inflateDoc(hexBytes(data.doc)).then(function (doc) { return mergeRecord(data.row, doc); })
             : ensureFile().then(function () { return SqliteSource.record(data.row.id); });
@@ -2016,6 +2009,10 @@
       path: r.path,
       vol: r.vol,
       format: r.format || '',
+      // A book in several formats is one row: the ISBN of the paperback, and
+      // the ids of all its records.
+      showIsbn: r.show_isbn || r.isbn,
+      ids: r.ids,
     };
     if (typeof r.price === 'number') {
       row.price = r.price;
@@ -2121,6 +2118,7 @@
     rec.language = r.language;
     rec.ref = r.ref;
     rec.format = r.format || '';
+    rec.editions = r.isbns;
     rec.cover = r.cover ? { url: r.cover } : null;
 
     if (!rec.authors) {
@@ -2282,7 +2280,7 @@
         if (token !== renderToken) return null;
         setSearching(false);
         results = res.rows;
-        browseOffset = results.length;
+        browseOffset = res.taken || results.length;
         totalResults = res.total;
         totalExact = res.exact !== false;
         renderCount();
@@ -2420,19 +2418,19 @@
         // A capped total keeps the button visible past the number, because
         // the number is a floor rather than the end. An empty page is the
         // end, and the only signal there is.
-        if (!res.rows.length) {
+        if (!res.rows.length && !res.taken) {
           totalResults = results.length;
           totalExact = true;
           el.more.hidden = true;
           renderCount();
           return;
         }
-        // Advance by what the database returned, not by what is kept: the
-        // two differ because the landing view's screenful is one book per
+        // Advance by what the database read, not by what is kept. The two
+        // differ because several formats of a book are one row, and because the landing view's screenful is one book per
         // publisher rather than the first 60 of the browse order, so those
         // books come round again here and are dropped. Counting kept rows
         // instead would make the offset lag and re-read the same page.
-        browseOffset += res.rows.length;
+        browseOffset += res.taken || res.rows.length;
 
         var seen = {};
         for (var s = 0; s < results.length; s++) seen[results[s].id] = 1;
@@ -2484,24 +2482,16 @@
     if (!append) {
       el.grid.innerHTML = '';
       el.grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
-      shown = new Map();
+      shown = new Set();
     }
 
     var terms = searchTerms(state.q);
     var frag = document.createDocumentFragment();
     slice.forEach(function (row) {
-      // Folded at display time, not in the data: `results` and every count
-      // still hold every record, and turning this off shows them all again.
-      var key = grouping ? dedupeKey(row, displayTitle(row)) : '';
-      var group = key && shown.get(key);
-      if (group) {
-        group.members.push(row);
-        paintDupes(group);
-        return;
-      }
-      var node = card(row, terms);
-      if (key) shown.set(key, { node: node, members: [row], note: null });
-      frag.appendChild(node);
+      var key = dedupeKey(row, displayTitle(row));
+      if (key && shown.has(key)) return;
+      if (key) shown.add(key);
+      frag.appendChild(card(row, terms));
     });
     el.grid.appendChild(frag);
 
@@ -2528,35 +2518,6 @@
         });
       }
     }
-  }
-
-  /**
-   * Says on a card that it stands for more than one record.
-   *
-   * Written into the card already on screen rather than by re-rendering,
-   * because the duplicate usually arrives with a later page: re-rendering the
-   * grid under a reader who is scrolling it would lose their place, and
-   * appending is the only reason infinite scroll is bearable here.
-   *
-   * The wording is 書目, not 本 — the catalogue counts records and these are
-   * records. What the card is saying is that the others say the same thing.
-   */
-  function paintDupes(group) {
-    var extra = group.members.length - 1;
-    if (extra < 1) return;
-
-    if (!group.note) {
-      // In the list the note goes under the tags, beside the 我有 button.
-      var body = group.node.querySelector('.card-notes') || group.node.querySelector('.card-body');
-      if (!body) return;
-      group.note = document.createElement('p');
-      group.note.className = 'card-dupes';
-      body.appendChild(group.note);
-    }
-
-    group.note.textContent = '另有 ' + extra + ' 筆相同書目';
-    group.note.title =
-      '這本書共有 ' + group.members.length + ' 筆紀錄，書名、副題、ISBN 及出版年份完全相同，合併顯示。';
   }
 
   /* Keeps filling while the end of the list is in reach: an observer only
@@ -2602,7 +2563,7 @@
       var head = document.createElement('div');
       head.className = 'card-head';
       head.appendChild(title);
-      head.appendChild(ownButton(row.id, 'icon', row));
+      head.appendChild(ownButton(row.id, 'icon', row, row.ids));
       body.appendChild(head);
     }
 
@@ -2645,7 +2606,7 @@
           )
         );
       }
-      if (row.isbn) tags.appendChild(tag('ISBN ' + row.isbn));
+      if (row.showIsbn) tags.appendChild(tag('ISBN ' + row.showIsbn));
       if (typeof row.price === 'number') tags.appendChild(tag(money(row.price, row.currency)));
       else if (row.forSale === false) tags.appendChild(tag('非賣品'));
 
@@ -2656,7 +2617,7 @@
       var foot = document.createElement('div');
       foot.className = 'card-foot';
       foot.appendChild(notes);
-      foot.appendChild(ownButton(row.id, 'inline', row));
+      foot.appendChild(ownButton(row.id, 'inline', row, row.ids));
       body.appendChild(foot);
     }
 
@@ -2670,7 +2631,7 @@
    * `mode` is 'icon' under a cover in the grid, 'inline' beside a row in the
    * list, and 'long' on a book page.
    */
-  /* `ids`, on a book page, are all the records the page combines: the book is
+  /* `ids` are all the records of the book, in whatever format: the book is
      on the shelf if any of them is, and taking it off takes off those. */
   function ownButton(id, mode, row, ids) {
     var b = document.createElement('button');
@@ -3496,12 +3457,15 @@
       if (h && h.parentNode) h.parentNode.removeChild(h);
     };
 
-    if (!book.isbn) return drop();
+    // The ebook's ISBN or the paperback's: the shop lists either.
+    var isbns = (book.editions || [book]).map(function (e) { return e.isbn; }).filter(Boolean);
+    if (!isbns.length) return drop();
 
     threeookMap()
       .then(function (map) {
         if (token !== renderToken) return;
-        var addr = map && map.books ? map.books[book.isbn] : null;
+        var isbn = isbns.filter(function (i) { return map && map.books && map.books[i]; })[0];
+        var addr = isbn && map.books[isbn];
         var host2 = el.detail.querySelector('#detail-3ook');
         if (!host2) return;
         if (!addr) return drop();
@@ -3513,7 +3477,7 @@
         a.textContent = '3ook.com 電子版 ↗';
         a.title = '在 3ook.com 購買此書的電子版';
         host2.replaceWith(a);
-        threeookPrice(book.isbn, token, a);
+        threeookPrice(isbn, token, a);
       })
       .catch(drop);
   }
@@ -3615,6 +3579,21 @@
     });
   }
 
+  /** Every format of the book with its ISBN, the paperback first. */
+  function formatsHtml(book) {
+    var list = book.editions || (book.format ? [{ format: book.format, isbn: book.isbn, note: '' }] : []);
+    if (!list.length) return '';
+    return '<table class="formats"><tbody>' + list.map(function (e) {
+      return '<tr><th>' + escapeHtml(e.format) + (e.note ? '<span>（' + escapeHtml(e.note) + '）</span>' : '') + '</th>' +
+        '<td>' + (e.isbn ? 'ISBN ' + escapeHtml(e.isbn) : '') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  }
+
+  /** The ISBN a book goes by: its paperback's, if it has one. */
+  function mainIsbn(book) {
+    return (book.editions && book.editions[0] && book.editions[0].isbn) || book.isbn;
+  }
+
   function detailHtml(book, row) {
     var authors = (book.authors || []).map(function (a) {
       var name = a.display || a.name;
@@ -3636,8 +3615,8 @@
         ? metaLinkHtml(book.publisher, publisherHref(book.publisher), '瀏覽出版者：' + book.publisher)
         : '',
     ].filter(Boolean);
-    if (book.format) by.push(escapeHtml(book.format));
     if (by.length) out.push('<p class="byline">' + by.join('<br>') + '</p>');
+    out.push(formatsHtml(book));
     out.push('<div class="shelf-share book-share" role="group" aria-label="分享這本書"></div>');
 
     if (book.description && book.description.text) {
@@ -3653,9 +3632,10 @@
 
     out.push('<div class="linkrow"><span id="detail-own"></span>');
     out.push('<span id="detail-3ook"></span>');
-    if (book.isbn) {
-      out.push(link('https://openlibrary.org/isbn/' + book.isbn, 'Open Library'));
-      out.push(link('https://www.google.com/search?q=' + encodeURIComponent('ISBN ' + book.isbn), '網上搜尋'));
+    var isbn = mainIsbn(book);
+    if (isbn) {
+      out.push(link('https://openlibrary.org/isbn/' + isbn, 'Open Library'));
+      out.push(link('https://www.google.com/search?q=' + encodeURIComponent('ISBN ' + isbn), '網上搜尋'));
     }
     out.push(catalogueLink(book));
     out.push('</div>');
@@ -3724,8 +3704,8 @@
     /* --- identifiers --- */
     out.push('<h2 class="section-title">識別號及形態</h2>');
     out.push('<table class="meta-table"><tbody>');
-    row2(out, '格式', book.format);
-    if (book.isbns && book.isbns.length) {
+    // The API's answer has them all at the top of the page.
+    if (!book.editions && book.isbns && book.isbns.length) {
       var isbnHtml = book.isbns
         .map(function (entry) {
           return (
@@ -5151,25 +5131,12 @@
       '<p>目錄紀錄採用 ISBD 標點，因此<em>「正書名 : 副題 = 並列書名 / 責任者說明」</em>會拆分為獨立欄位。ISBN、定價、頁數與尺寸皆從自由文本中解析。兩個欄位標示為<span class="derived">推算</span>：內容簡介由目錄欄位組成（原始資料沒有簡介），版權一行則為出版者加出版年份。</p><p>目錄分中英文兩冊出版，不少英文紀錄以並列書名記載中文書名。本站以中文書名為主，另一語言的書名顯示於其下。</p>'
     );
 
-    out.push('<h2>重複紀錄</h2>');
+    out.push('<h2>同一本書的不同格式</h2>');
     out.push(
-      '<label class="switch"><input type="checkbox" id="grouping-toggle"' + (grouping ? ' checked' : '') + '> 相同的書目共用一張卡片</label>'
-    );
-    // Counted by the build with the same function the grid folds with, so a
-    // rebuild cannot leave this paragraph quoting last month's catalogue.
-    var dup = manifest.duplicates;
-    out.push(
-      '<p style="margin-top:8px">同一本書在目錄中可能有多於一筆紀錄' +
-        (dup && dup.records
-          ? '：全目錄 ' + fmt(manifest.totalBooks || 0) + ' 筆紀錄中，有 ' + fmt(dup.records) +
-            ' 筆的 ISBN、書名、副題及出版年份完全相同，分屬 ' + fmt(dup.books) + ' 本書'
-          : '') +
-        '。瀏覽時這些紀錄共用一張卡片，卡片上註明「另有 N 筆相同書目」。</p>'
-    );
-    out.push(
-      '<p>只在四項全部相同時才合併。套書各冊共用一個 ISBN（《民間私藏臺灣宗教資料彙編》34 冊同一書號，冊次寫在副題），' +
-        '而同一個 ISBN 也可能有不同的書名著錄（<em>牛／Niu</em>、<em>吳煦斌／Wu Xubin</em>），兩者都有人搜尋。' +
-        '這些紀錄一概各自顯示，不作取捨。關閉此選項後，每筆紀錄各佔一張卡片。</p>'
+      '<p>同一本書的紙本、EPUB 及 PDF 各有自己的 ISBN，在目錄中也各有紀錄。本站把它們列為一本書，' +
+        '並顯示紙本（平裝）的 ISBN；各種格式及其 ISBN 列於書頁。以任何一個 ISBN 搜尋，都可找到這本書。</p>' +
+        '<p>書名、副題、出版者、著者及版次相符，才視為同一本書。兩個 ISBN 不同的平裝本會分開顯示，因為它們往往是不同版本。' +
+        '套書各冊共用一個 ISBN，每冊各有一頁。紀錄沒有註明格式的，一律當作紙本。</p>'
     );
 
     out.push('<h2>封面圖片</h2>');
@@ -5184,16 +5151,6 @@
     renderBuildId(); // the node above only exists once this is in the DOM
     var t = document.getElementById('about-timings');
     if (t) t.textContent = timingSummary();
-    var group = document.getElementById('grouping-toggle');
-    group.addEventListener('change', function () {
-      grouping = group.checked;
-      localStorage.setItem('grouping', grouping ? 'on' : 'off');
-      // route() re-renders the grid on the way back to it, which resets this
-      // anyway; dropped here so nothing can fold against the old setting in
-      // between.
-      shown = new Map();
-      renderAbout();
-    });
     document.title = '資料說明 — 義守書店';
   }
 

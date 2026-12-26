@@ -37,7 +37,7 @@ const db = {
 };
 
 const ctx = { waitUntil: (p) => p };
-const url = 'https://x/api/search?q=%22%E9%A6%99%E6%B8%AF%22&limit=3';
+const url = 'https://x/api/search?q=%22%E9%A6%99%E6%B8%AF%22&limit=1';
 const res = await worker.fetch(new Request(url), { DB: db }, ctx);
 const body = await res.json();
 

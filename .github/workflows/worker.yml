@@ -34,6 +34,9 @@ on:
       - 'tools/d1/marketplace.sql'
       - 'tools/d1/book-numbers.sql'
       - 'tools/d1/outside.js'
+      - 'tools/d1/editions.js'
+      - 'tools/d1/editions.sql'
+      - 'tools/d1/statements.js'
       - 'tools/d1/publishers.js'
       - 'tools/d1/publishers.sql'
       - 'site/schema.js'
@@ -48,6 +51,8 @@ on:
       - 'site/ean13.js'
       - 'tools/lib/normalize.js'
       - 'tools/lib/format.js'
+      - 'tools/lib/card.js'
+      - 'tools/lib/editions.js'
       - 'site/doc-codec.js'
       - 'tools/lib/scope-page.js'
       - 'site/scope-path.js'
@@ -69,6 +74,8 @@ on:
       - 'site/ean13.js'
       - 'tools/lib/normalize.js'
       - 'tools/lib/format.js'
+      - 'tools/lib/card.js'
+      - 'tools/lib/editions.js'
       - 'site/doc-codec.js'
       - 'tools/lib/scope-page.js'
       - 'site/scope-path.js'
@@ -95,6 +102,7 @@ jobs:
           npm run test:market
           npm run test:books
           npm run test:publishers
+          npm run test:editions
           npm run test:sf
           npm run test:english
 
@@ -162,3 +170,13 @@ jobs:
         run: |
           [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
           { echo "### Publishers"; node tools/d1/publishers.js jimbocho-search; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Until it has run, or if it fails, each format is a book of its own.
+      - name: Bring the formats of each book together
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
+          { echo "### Formats"; node tools/d1/editions.js jimbocho-search; } | tee -a "$GITHUB_STEP_SUMMARY"

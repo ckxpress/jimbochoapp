@@ -33,7 +33,7 @@ const crypto = require('crypto');
 
 const { indexTokens } = require('./lib/tokenize');
 const { encodeDoc } = require('./lib/doc-codec');
-const BookFormat = require('./lib/format');
+const { editions, readCatalogue } = require('./lib/editions.js');
 const zlib = require('zlib');
 const { SQL_FACET, FACET_LIMIT, FACET_FULL_LIST } = require('../site/schema.js');
 
@@ -184,15 +184,12 @@ function thinDoc(rec) {
 
 const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
-/* id -> { isbn, format }, and ISBN -> the formats of its records. Kept beside
- * the database rather than in it: only the precomputed pages need them, since
- * search reads them from the details (workers/search/book.js). */
-const formats = new Map();
-const formatsOfIsbn = new Map();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
 
-main();
-
-function main() {
+async function main() {
   requireSqlite();
 
   const args = process.argv.slice(2);
@@ -298,11 +295,10 @@ function main() {
   // the site serves and the service worker caches like any other asset. First
   // paint then needs the database not at all; it is opened in the background
   // for the first search or filter.
-  const precomputed = writeFirstPage();
+  const precomputed = await writeFirstPage(await bookRows(manifest));
   manifest.firstPage = precomputed.firstPage;
   manifest.pages = precomputed.pages;
   manifest.facetLists = writeFacetLists();
-  manifest.duplicates = countDuplicates();
   fs.writeFileSync(path.join(DATA_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
   console.log(
@@ -361,25 +357,7 @@ function schema() {
   ].join('\n');
 }
 
-function noteFormat(rec, ds) {
-  const isbn = rec.isbn || '';
-  const format = BookFormat.of({ title: rec.title, isbn, dataset: rec.dataset || ds.id }, rec);
-  formats.set(rec.id, { isbn, format });
-  if (!isbn) return;
-  if (!formatsOfIsbn.has(isbn)) formatsOfIsbn.set(isbn, []);
-  formatsOfIsbn.get(isbn).push(format);
-}
-
-/** Rows for a precomputed page, with the `format` the Worker would add. */
-function withFormats(rows) {
-  return rows.map((row) => {
-    const own = formats.get(row.id);
-    return { ...row, format: BookFormat.settle(own.format, formatsOfIsbn.get(own.isbn) || []) };
-  });
-}
-
 function insertBook(rowid, rec, ds) {
-  noteFormat(rec, ds);
   const authors = (rec.authors || []).map((a) => a.display || a.name).join(', ');
   const series = rec.series ? rec.series.title : '';
   const price = rec.price && typeof rec.price.amount === 'number' ? rec.price.amount : null;
@@ -688,7 +666,30 @@ function spreadSql(columns, where) {
   );
 }
 
-function writeFirstPage() {
+/**
+ * A function from rows to one row for each book, as the Worker answers them:
+ * its own code (workers/search/book.js), over the database just built. Which
+ * formats are one book is not in that database, only in D1, so here they are
+ * temporary tables of this connection.
+ */
+async function bookRows(manifest) {
+  const { DatabaseSync } = require('node:sqlite');
+  const { asBooks } = await import('../workers/search/book.js');
+  const db = new DatabaseSync(DB, { readOnly: true });
+  db.exec('CREATE TEMP TABLE editions (id TEXT PRIMARY KEY, lead TEXT NOT NULL) WITHOUT ROWID; BEGIN');
+  const put = db.prepare('INSERT INTO editions VALUES (?, ?)');
+  for (const [id, lead] of editions(readCatalogue(manifest)).leads) put.run(id, lead);
+  db.exec('COMMIT; CREATE INDEX temp.idx_editions_lead ON editions (lead)');
+
+  const statement = (sql, params) => ({
+    bind: (...bound) => statement(sql, bound),
+    all: async () => ({ results: db.prepare(sql).all(...params) }),
+  });
+  const env = { DB: { prepare: (sql) => statement(sql, []) } };
+  return (rows) => asBooks(env, rows);
+}
+
+async function writeFirstPage(asBooks) {
   const COLUMNS =
     'b.id, b.dataset, b.title, b.subtitle, b.authors, b.publisher, b.year, b.isbn,' +
     ' b.classification, b.language, b.series, b.ref, b.src, b.price, b.currency,' +
@@ -703,7 +704,7 @@ function writeFirstPage() {
   const scopes = {};
   for (const scope of [''].concat(languages)) {
     const where = scope ? ' AND b.language = ' + quote(scope) : '';
-    const rows = withFormats(json(spreadSql(COLUMNS, where)));
+    const rows = await asBooks(json(spreadSql(COLUMNS, where)));
     // Each facet is counted against the *other* active filters, so its options
     // stay meaningful — the browser's own rule. Inside a single language that
     // means every facet is counted within it, except `language` itself, which
@@ -741,7 +742,7 @@ function writeFirstPage() {
   );
   return {
     firstPage: { file: file, rows: FIRST_PAGE_ROWS, scopes: Object.keys(scopes) },
-    pages: writeScopePages(COLUMNS, ORDER),
+    pages: await writeScopePages(COLUMNS, ORDER, asBooks),
   };
 }
 
@@ -770,7 +771,7 @@ function writeFirstPage() {
  * once. Those still read the database. The first page is what a reader waits
  * for.
  */
-function writeScopePages(columns, order) {
+async function writeScopePages(columns, order, asBooks) {
   const dir = path.join(DATA_DIR, 'page');
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -793,12 +794,14 @@ function writeScopePages(columns, order) {
     if (!expr) continue;
 
     const where = ' WHERE ' + expr + ' = ' + quote(value);
-    const rows = withFormats(json(
+    const found = json(
       'SELECT ' + columns + ' FROM books b' + where + ' ORDER BY ' + order + ' LIMIT ' + FIRST_PAGE_ROWS
-    ));
-    if (!rows.length) continue;
+    );
+    if (!found.length) continue;
+    const rows = await asBooks(found);
 
-    const total = json('SELECT COUNT(*) AS n FROM books b' + where)[0].n;
+    // Of books where the page holds them all, as the API counts.
+    const total = found.length < FIRST_PAGE_ROWS ? rows.length : json('SELECT COUNT(*) AS n FROM books b' + where)[0].n;
 
     // Same rule as the landing view: a facet is never narrowed by a filter on
     // itself, so that one is counted across the whole catalogue and the reader
@@ -866,47 +869,6 @@ function writeFacetLists() {
 }
 
 /** Runs a query and parses sqlite3's own JSON output, so types survive. */
-/**
- * How many records the grid will fold into a shared card.
- *
- * The catalogue holds its datasets side by side rather than merged, so one
- * book can hold several true records. site/dedupe.js decides when two of them
- * are indistinguishable on screen; this counts them, because 資料說明 tells
- * the reader how much of what they are browsing is the same book twice, and a
- * number typed into that page would be wrong at the next import.
- *
- * Counted with the same function the browser runs, over the same display title
- * the browser would show — not an approximation of it in SQL, which is how
- * the first version of this came out 1,900 cards different.
- */
-function countDuplicates() {
-  const { dedupeKey } = require('./lib/dedupe.js');
-  const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-  const hasCjk = (text) => CJK.test(text || '');
-
-  const groups = new Map();
-  for (const r of json('SELECT title, parallel_title, subtitle, isbn, year FROM books')) {
-    const title = !hasCjk(r.title) && hasCjk(r.parallel_title) ? r.parallel_title : r.title || '';
-    const key = dedupeKey(r, title);
-    if (!key) continue;
-    groups.set(key, (groups.get(key) || 0) + 1);
-  }
-
-  let books = 0;
-  let records = 0;
-  for (const n of groups.values()) {
-    if (n < 2) continue;
-    books++;
-    records += n;
-  }
-
-  console.log(
-    '  Duplicate records: ' + records + ' in ' + books + ' books (' +
-      (records - books) + ' cards folded at display time)'
-  );
-  return { books: books, records: records };
-}
-
 function json(sql) {
   const out = execFileSync('sqlite3', ['-json', DB, sql], { maxBuffer: 1 << 28 }).toString().trim();
   return out ? JSON.parse(out) : [];

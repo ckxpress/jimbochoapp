@@ -29,6 +29,7 @@ const path = require('path');
    catalogue and the file this writes cannot disagree. */
 const zlib = require('zlib');
 const BookUrl = require('../site/book-url.js');
+const { editions, readCatalogue } = require('./lib/editions.js');
 const { FACET_LIMIT } = require('../site/schema.js');
 const { scopeSlug, scopePath, isPlaceholder } = require('../site/scope-path.js');
 const { ORIGIN, FACETS, esc, href, appLink, appPage, page } = require('./lib/scope-page.js');
@@ -65,7 +66,8 @@ const LANGUAGES = {
  * `isbns` have a page at /isbn/<isbn>; `volumes` are the ids of the later
  * volumes of a set, which share their ISBN with that page and are not on it.
  * `unnamed` are the ids whose page is at /isbn/na<number>: the record that
- * represents each of those volumes, and every book without an ISBN. */
+ * represents each of those volumes, and every book without an ISBN. Formats
+ * of a book that move to its paperback's page are in neither. */
 function catalogue(manifest) {
   const byIsbn = new Map();
   const unnamed = [];
@@ -79,15 +81,19 @@ function catalogue(manifest) {
       }
     }
   }
+  const { leads } = editions(readCatalogue(manifest));
+  const moves = (id) => leads.has(id) && leads.get(id) !== id;
   const volumes = new Set();
-  for (const rows of byIsbn.values()) {
-    if (rows.length < 2) continue;
-    for (const book of BookUrl.books(rows).slice(1)) {
+  const isbns = [];
+  for (const [isbn, rows] of byIsbn) {
+    const [first, ...others] = BookUrl.books(rows);
+    if (!moves(first[0].id)) isbns.push(isbn);
+    for (const book of others) {
       unnamed.push(book[0].id);
       for (const row of book) volumes.add(row.id);
     }
   }
-  return { isbns: [...byIsbn.keys()].sort(), volumes, unnamed };
+  return { isbns: isbns.sort(), volumes, unnamed: unnamed.filter((id) => !moves(id)) };
 }
 
 /* The keys of those ids. Their numbers are only in the database. Without an
