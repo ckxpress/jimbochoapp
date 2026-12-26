@@ -30,6 +30,7 @@ on:
       # so nothing under site/ changes when the generator does. Without this
       # line a fix to the pages sits on main and never reaches the site.
       - 'tools/build-pages.js'
+      - 'tools/lib/scope-page.js'
       - '.github/workflows/deploy.yml'
 
 permissions:

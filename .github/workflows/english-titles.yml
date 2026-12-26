@@ -122,6 +122,7 @@ jobs:
           curl -fsS --retry 5 -o site/data/books.db "$url"
           node --max-old-space-size=8000 tools/d1/sync.js jimbocho-search --facets
           sh tools/d1/sync.sh jimbocho-search
+          node --max-old-space-size=8000 tools/d1/publishers.js jimbocho-search
           echo "> Written, and the totals updated." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Republish the site with the new totals

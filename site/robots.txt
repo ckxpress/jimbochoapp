@@ -3,9 +3,10 @@
 # Everything here is public book metadata and meant to be found.
 #
 # Each book has a page at /isbn/<isbn> or /isbn/na<number>, written by workers/search/page.js.
-# The browsable scopes have one each too — per publisher, category, dataset,
-# year and language — generated at publish time by tools/build-pages.js.
-# Both are listed in the sitemap, and /browse/ is the index of the scopes.
+# So does each publisher, at /publisher/<name>/, written the same way.
+# Categories, years and languages have one each too, generated at publish time
+# by tools/build-pages.js. The sitemap lists the books, the publishers with five
+# or more books, and the rest; /browse/ is the index of all but the books.
 
 User-agent: *
 Allow: /

@@ -34,6 +34,8 @@ on:
       - 'tools/d1/marketplace.sql'
       - 'tools/d1/book-numbers.sql'
       - 'tools/d1/outside.js'
+      - 'tools/d1/publishers.js'
+      - 'tools/d1/publishers.sql'
       - 'site/schema.js'
       # Bundled into the Worker: a change to either changes what it runs.
       - 'site/data/sf-points.json'
@@ -45,6 +47,9 @@ on:
       - 'site/entities.js'
       - 'site/ean13.js'
       - 'tools/lib/normalize.js'
+      - 'tools/lib/scope-page.js'
+      - 'site/scope-path.js'
+      - 'tools/publishers/**'
       - '.github/workflows/worker.yml'
   pull_request:
     paths:
@@ -61,6 +66,9 @@ on:
       - 'site/entities.js'
       - 'site/ean13.js'
       - 'tools/lib/normalize.js'
+      - 'tools/lib/scope-page.js'
+      - 'site/scope-path.js'
+      - 'tools/publishers/**'
       - '.github/workflows/worker.yml'
 
 concurrency:
@@ -82,6 +90,7 @@ jobs:
           npm run test:worker
           npm run test:market
           npm run test:books
+          npm run test:publishers
           npm run test:sf
           npm run test:english
 
@@ -138,3 +147,14 @@ jobs:
             grep -q 'Airwallex secrets' /tmp/deploy.txt && echo "Airwallex secrets updated; FPS payments on (fee ${PLATFORM_FEE_PERCENT:-0}%; automatic payouts $([ "$AUTO_PAYOUT" = 1 ] && echo on || echo off))." || echo "> No Airwallex secrets: FPS payments are off; buyers and sellers settle between themselves."
             [ -n "$FIREBASE_PROJECT_ID" ] || echo "> No \`FIREBASE_PROJECT_ID\` variable: sign-in is off, marketplace writes answer 503."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # After the deploy, which does not wait for it: a name not in the table
+      # yet still has its page.
+      - name: Bring the publishers' names up to date
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
+          { echo "### Publishers"; node tools/d1/publishers.js jimbocho-search; } | tee -a "$GITHUB_STEP_SUMMARY"

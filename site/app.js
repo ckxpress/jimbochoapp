@@ -2711,9 +2711,8 @@
     if ((row.authors || []).length) meta.appendChild(document.createElement('br'));
 
     if (row.publisher) {
-      // The publisher is a facet, so this filters exactly rather than searching.
       meta.appendChild(
-        metaLink(row.publisher, '#/?publisher=' + encodeURIComponent(row.publisher), terms, '瀏覽出版者：' + row.publisher)
+        metaLink(row.publisher, publisherHref(row.publisher), terms, '瀏覽出版者：' + row.publisher)
       );
     }
     if (row.year) {
@@ -2721,6 +2720,12 @@
       meta.appendChild(document.createTextNode(String(row.year)));
     }
     return meta;
+  }
+
+  /** The publisher's page, or its books as a filter where it has none. */
+  function publisherHref(name) {
+    return (manifest && manifest.publisherPages && window.scopeHref && window.scopeHref('publisher', name)) ||
+      '#/?publisher=' + encodeURIComponent(name);
   }
 
   /** Same link, built as HTML for the book page's tables and byline. */
@@ -3314,7 +3319,7 @@
    *
    * Only when the view *is* that scope — one facet, one value, no query —
    * because otherwise the page would show something other than what is on
-   * screen. And only where a page was generated: tools/build-pages.js skips
+   * screen. And only where there is a page: tools/build-pages.js skips
    * scopes under five books, so the link is probed before it is offered
    * rather than sending a reader to a 404. */
   var scopeProbe = {};
@@ -3616,7 +3621,7 @@
     var by = [
       authors.join(' · '),
       book.publisher
-        ? metaLinkHtml(book.publisher, '#/?publisher=' + encodeURIComponent(book.publisher), '瀏覽出版者：' + book.publisher)
+        ? metaLinkHtml(book.publisher, publisherHref(book.publisher), '瀏覽出版者：' + book.publisher)
         : '',
     ].filter(Boolean);
     if (by.length) out.push('<p class="byline">' + by.join('<br>') + '</p>');
@@ -3683,7 +3688,7 @@
       out,
       '出版者',
       book.publisher
-        ? metaLinkHtml(book.publisher, '#/?publisher=' + encodeURIComponent(book.publisher), '瀏覽出版者：' + book.publisher)
+        ? metaLinkHtml(book.publisher, publisherHref(book.publisher), '瀏覽出版者：' + book.publisher)
         : '',
       true
     );

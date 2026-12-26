@@ -21,6 +21,13 @@ var SCOPE_DIR = {
 /* Values that name the absence of a value — no page is generated for these. */
 var SCOPE_PLACEHOLDERS = ['[s.n.]', '[出版者不詳]', 's.n.', '出版者不詳', 'und', ''];
 
+/* The same absence, in the other words the sources have for it. */
+function isPlaceholder(name) {
+  if (SCOPE_PLACEHOLDERS.indexOf(String(name).trim()) !== -1) return true;
+  var bare = String(name).toLowerCase().replace(/[\s.,;:?!'"()[\]{}<>\-\u3000-\u303f\uff00-\uff0f\uff1a-\uff20]/g, '');
+  return !bare || /^(sn|np|publishernotidentified|(the)?author|出版[者社地]不[詳详]|(作|著)者|(作者)?自印|自費出版|自费出版)$/.test(bare);
+}
+
 function scopeSlug(value) {
   return String(value)
     .replace(/[\\/]/g, '-')          // a separator would become a directory
@@ -39,7 +46,7 @@ function scopeSlug(value) {
 function scopePath(facet, value) {
   var dir = SCOPE_DIR[facet];
   if (!dir) return '';
-  if (SCOPE_PLACEHOLDERS.indexOf(String(value).trim()) !== -1) return '';
+  if (isPlaceholder(value)) return '';
   return '/' + dir + '/' + scopeSlug(value) + '/';
 }
 
@@ -51,7 +58,7 @@ function scopeHref(facet, value) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { scopeSlug, scopePath, scopeHref, SCOPE_DIR, SCOPE_PLACEHOLDERS };
+  module.exports = { isPlaceholder, scopeSlug, scopePath, scopeHref, SCOPE_DIR, SCOPE_PLACEHOLDERS };
 }
 if (typeof window !== 'undefined') {
   window.scopePath = scopePath;

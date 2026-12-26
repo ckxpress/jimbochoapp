@@ -40,4 +40,7 @@ if (process.argv[2]) {
   manifest.totalBooks = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).scopes[''].total;
 }
 
+// Whether every publisher has a page for the app to link to: publish-dir.sh asks.
+if (process.env.PUBLISHER_PAGES === '1') manifest.publisherPages = true;
+
 process.stdout.write(JSON.stringify(manifest, null, 2) + '\n');

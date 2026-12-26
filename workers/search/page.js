@@ -9,12 +9,16 @@
  * data for search engines, and the record itself, so the app draws the page
  * without asking for it again.
  *
- * justbooks.store/@<username> is done the same way (docs/usernames.md).
+ * justbooks.store/@<username> is done the same way (docs/usernames.md), and
+ * so is /publisher/<name>/ (docs/publisher-pages.md).
  */
 import BookUrl from '../../site/book-url.js';
 import UserUrl from '../../site/user-url.js';
 import { findBook } from './book.js';
 import { findPerson, publicPage } from './market.js';
+import { findPublisher } from './publisher.js';
+import ScopePath from '../../site/scope-path.js';
+import ScopePage from '../../tools/lib/scope-page.js';
 
 export const SITE = 'https://justbooks.store';
 // Pictures are on the API's own address, as data/manifest.json has it.
@@ -57,6 +61,60 @@ export async function bookPage(request, env, shell = siteShell) {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': book ? 'public, max-age=300' : 'no-store',
+    },
+  });
+}
+
+/**
+ * /publisher/<name>/. Another spelling of the name moves to the publisher's
+ * own address. `booksOf(names, limit)` answers the first books under any of
+ * the names, as { rows, total }.
+ */
+export async function publisherPage(request, env, booksOf, shell = siteShell) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+  const url = new URL(request.url);
+  let key = url.pathname.replace(/^\/publisher\/?/, '').replace(/\/$/, '');
+  try { key = decodeURIComponent(key); } catch (err) { /* no such publisher */ }
+  if (!key) return redirect('/browse/');
+
+  let scope = null;
+  let failed = false;
+  try {
+    const found = await findPublisher(env, key);
+    if (found) {
+      const at = ScopePath.scopeHref('publisher', found.name);
+      // Decoded, as clients differ in which characters of a name they encode.
+      if (decodeURIComponent(at) !== '/publisher/' + key + '/' || !url.pathname.endsWith('/')) return redirect(at + url.search, 300);
+      const { rows, total } = await booksOf(found.names);
+      if (rows.length) {
+        scope = {
+          facet: 'publisher',
+          value: found.name,
+          names: found.names,
+          spec: ScopePage.FACETS.publisher,
+          dir: ScopePath.scopePath('publisher', found.name).replace(/^\/|\/$/g, ''),
+          total,
+          rows,
+          near: found.near,
+        };
+      }
+    }
+  } catch (err) {
+    console.error('publisher page', key, err && err.message);
+    failed = true;
+  }
+
+  const html = await shell();
+  const body = () => (scope
+    ? ScopePage.page(html, scope, scope.value, scope.near.map((name) => ({
+      name, dir: ScopePath.scopePath('publisher', name).replace(/^\/|\/$/g, ''),
+    })))
+    : plain(html));
+  return new Response(request.method === 'HEAD' ? null : body(), {
+    status: scope ? 200 : failed ? 503 : 404,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': scope ? 'public, max-age=300' : 'no-store',
     },
   });
 }
@@ -118,8 +176,8 @@ function renderUser(html, { user, copies }) {
 
 /* Permanent, but not for ever: an address can move again if a later import
  * tells two books apart, and browsers keep a bare 301 indefinitely. */
-function redirect(to) {
-  return new Response(null, { status: 301, headers: { location: SITE + to, 'cache-control': 'public, max-age=86400' } });
+function redirect(to, seconds = 86400) {
+  return new Response(null, { status: 301, headers: { location: SITE + to, 'cache-control': 'public, max-age=' + seconds } });
 }
 
 const plain = (html) => put(html, '</head>', '<meta name="robots" content="noindex" />\n  </head>');

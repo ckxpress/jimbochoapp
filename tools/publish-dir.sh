@@ -61,7 +61,18 @@ if [ "$code" = 200 ]; then
 else
   echo "! /isbn/ pages answer '$code', not 200: leaving books out of the sitemap" >&2
 fi
-BOOK_PAGES=$BOOK_PAGES node tools/build-pages.js "$DEST"
+# Publishers have a page each once the Worker answers for /publisher/*
+# (docs/publisher-pages.md). It alone moves another spelling, 台灣角川, to the
+# publisher's address; a file cannot.
+PUBLISHER_PAGES=0
+code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://justbooks.store/publisher/%E5%8F%B0%E7%81%A3%E8%A7%92%E5%B7%9D/" || true)
+if [ "$code" = 301 ]; then
+  PUBLISHER_PAGES=1
+else
+  echo "! /publisher/ pages answer '$code', not 301: publishing files for the largest publishers only" >&2
+fi
+export BOOK_PAGES PUBLISHER_PAGES
+node tools/build-pages.js "$DEST"
 
 # If the copy produced nothing the next line fails with "Directory nonexistent",
 # which says nothing useful about why.

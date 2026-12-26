@@ -285,6 +285,8 @@ jobs:
           # Permanent /book/b… numbers for the records this sync added.
           npx wrangler d1 execute jimbocho-search --remote --yes --file=tools/d1/book-numbers.sql ||
             echo "> New books have no \`/book/b…\` number yet; the next Worker deploy adds them." >> "$GITHUB_STEP_SUMMARY"
+          node tools/d1/publishers.js jimbocho-search ||
+            echo "> Publisher names were not updated; the next Worker deploy does it." >> "$GITHUB_STEP_SUMMARY"
           {
             echo
             echo "> Applied."
