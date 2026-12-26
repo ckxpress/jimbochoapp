@@ -53,6 +53,8 @@ var AuthorNames = (function () {
   var ANY = '(?:' + LONG + '|譯[註注]|選譯|編譯|主校|解說|原|著|作|編|譯|繪|撰|註|注|文|圖|輯|選|攝|講)';
   var DOT = '\\s*[.．·‧・、/／&＆兼]\\s*';
   var END_LONG = new RegExp('\\s*[\\[(（]?(?:' + ANY + DOT + ')*(?:' + LONG + '|' + ANY + '(?=' + DOT + '?$)(?:' + DOT + ')|' + ANY + DOT + ANY + ')[\\])）]?\\s*[.．]?$');
+  // One role is certain too when a space or a bracket parts it from the name.
+  var ROLE_APART = /(?:\s+|(?<=[)）]))(?:著|編|譯|校|校注|評注)$/;
   var END_BRACKETED = /\s*[[〔【](?:作|著|編|譯|繪|撰|文|圖|編著|主編)[\]〕】]$/;
   var ONLY_LONG = new RegExp('^(?:(?:' + ANY + '|編輯|導演|編劇|歌詞|故事)(?:' + DOT + '|\\s+|$))+$');
 
@@ -140,6 +142,14 @@ var AuthorNames = (function () {
 
   /** Names a source joined some other way. */
   function several(part) {
+    // "魯直 著，魯曉鵬 編" and "原哲夫;Dixon". A comma or ; in brackets is the name's own.
+    var joined = part.replace(/[(（][^()（）]*[)）]/g, function (m) { return m.replace(/[，;；]/g, '\u0001'); }).split(/\s*[，;；]\s*/);
+    if (joined.length > 1 && CJK.test(part) && joined.every(function (p) {
+      var name = p.replace(/[(（][^()（）]*[)）]/g, '').replace(OTHERS, '').replace(ROLE_APART, '').replace(END_LONG, '').trim();
+      return ROLE_APART.test(p) || (name.length >= 2 && name.length <= (!CJK.test(name) ? 12 : /，/.test(part) ? 4 : 5) && !/[《》()（）]/.test(name));
+    })) return joined.map(function (p) { return p.replace(/\u0001/g, '，'); });
+    var both = /^(.+[\s)）]著) (\S+ 譯)$/.exec(part);
+    if (both) return [both[1], both[2]];
     var list = part.split(/\s*[、，,]\s*/);
     if (list.length > 1 && list.every(function (p) { return CJK.test(p) && p.length >= 2 && p.length <= 4 && !/[《》()（）]/.test(p); })) return list;
     var two = /^([^和與及]{3})[和與及]([^和與及]{3}等)$/.exec(part);
@@ -175,7 +185,7 @@ var AuthorNames = (function () {
       s = s.replace(BY, '').replace(DOER_FIRST, '').replace(DOER_LAST, '').replace(ORIGIN, '');
       if (CJK.test(s)) {
         // Not the end of a library's note on which 劉鳴 this is: (歷史作者).
-        s = s.replace(END_LONG, function (m, at) { return depth(s.slice(0, at)) > 0 ? m : ''; }).replace(END_BRACKETED, '');
+        s = s.replace(END_LONG, function (m, at) { return depth(s.slice(0, at)) > 0 ? m : ''; }).replace(END_BRACKETED, '').replace(ROLE_APART, '');
       }
       if (!REAL.test(s)) s = s.replace(OTHERS, '');
       s = s.replace(END_DATES, '');
