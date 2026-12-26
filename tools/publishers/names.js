@@ -31,10 +31,13 @@ const HAND = require('./hand.json');
 
 const simple = new Map([...SIMPLIFIED.from].map((c, i) => [c, [...SIMPLIFIED.to][i]]));
 
+/** The same text in simplified characters. */
+const simplify = (text) => [...text].map((c) => simple.get(c) || c).join('');
+
 /** A name without anything that is only a way of writing it. */
 function fold(name) {
   const bare = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
-  return [...bare].map((c) => simple.get(c) || c).join('');
+  return simplify(bare);
 }
 
 const COMPANY = /(股份有限公司|有限责任公司|有限公司|companylimited|coltd|limited|ltd|incorporated|inc|llc|plc)$/;
@@ -151,4 +154,4 @@ function mainNames(publishers, held = new Map(), hand = HAND) {
   return out;
 }
 
-module.exports = { mainNames, registrant, fold, core };
+module.exports = { mainNames, registrant, fold, core, simplify };

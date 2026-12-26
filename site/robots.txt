@@ -3,10 +3,12 @@
 # Everything here is public book metadata and meant to be found.
 #
 # Each book has a page at /isbn/<isbn> or /isbn/na<number>, written by workers/search/page.js.
-# So does each publisher, at /publisher/<name>/, written the same way.
+# So does each publisher, at /publisher/<name>/, and each author, at
+# /author/<name>/, written the same way.
 # Categories, years and languages have one each too, generated at publish time
-# by tools/build-pages.js. The sitemap lists the books, the publishers with five
-# or more books, and the rest; /browse/ is the index of all but the books.
+# by tools/build-pages.js. The sitemap lists the books, the publishers and
+# authors with five or more books, and the rest; /browse/ is the index of the
+# rest and of the largest publishers and authors.
 
 User-agent: *
 Allow: /

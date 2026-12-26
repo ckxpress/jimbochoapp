@@ -289,6 +289,8 @@ jobs:
             echo "> Publisher names were not updated; the next Worker deploy does it." >> "$GITHUB_STEP_SUMMARY"
           node tools/d1/editions.js jimbocho-search ||
             echo "> The formats of new books were not joined; the next Worker deploy does it." >> "$GITHUB_STEP_SUMMARY"
+          node --max-old-space-size=6000 tools/d1/authors.js jimbocho-search ||
+            echo "> Author names were not updated; the next Worker deploy does it." >> "$GITHUB_STEP_SUMMARY"
           {
             echo
             echo "> Applied."

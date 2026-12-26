@@ -19,7 +19,8 @@
 
 import { avatarImage, handleMarket } from './market.js';
 import { asBooks, COLUMNS, findBook, isbnSearch, listNumbers, withPaths } from './book.js';
-import { bookPage, publisherPage, userPage } from './page.js';
+import { authorPage, bookPage, publisherPage, userPage } from './page.js';
+import { listAuthors } from './author.js';
 import { listPublishers } from './publisher.js';
 import Outside from '../../tools/d1/outside.js';
 
@@ -30,7 +31,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-26c';
+const VERSION = '2026-12-26d';
 
 const PAGE_MAX = 60;
 
@@ -148,6 +149,7 @@ export default {
     }
     if (/^\/(isbn|book)(\/|$)/.test(url.pathname)) return bookPage(request, env);
     if (/^\/publisher(\/|$)/.test(url.pathname)) return publisherPage(request, env, (names) => booksOf(env, names));
+    if (/^\/author(\/|$)/.test(url.pathname)) return authorPage(request, env);
     if (/^\/(@|%40)/i.test(url.pathname)) return userPage(request, env);
     if (request.method === 'GET' && url.pathname.startsWith('/api/avatars/')) {
       return avatarImage(env, url.pathname.slice('/api/avatars/'.length));
@@ -178,10 +180,11 @@ export default {
         return json({ error: String(err && err.message || err), v: VERSION }, 500);
       }
     }
-    if (url.pathname === '/api/publishers') {
+    if (url.pathname === '/api/publishers' || url.pathname === '/api/authors') {
       try {
         const min = clampInt(url.searchParams.get('min'), 200, 5, Number.MAX_SAFE_INTEGER);
-        return json({ publishers: await listPublishers(env, min) }, 200, { 'cache-control': 'public, max-age=300' });
+        const list = url.pathname === '/api/authors' ? { authors: await listAuthors(env, min) } : { publishers: await listPublishers(env, min) };
+        return json(list, 200, { 'cache-control': 'public, max-age=300' });
       } catch (err) {
         return json({ error: String(err && err.message || err), v: VERSION }, 500);
       }

@@ -55,6 +55,10 @@ const BROWSE_MIN = 200;
  * them then, and a page for each rather than for the few hundred largest. */
 const PUBLISHER_PAGES = process.env.PUBLISHER_PAGES === '1';
 
+/* The same for authors, who have no files in any case. */
+const AUTHOR_PAGES = process.env.AUTHOR_PAGES === '1';
+const BROWSE_MIN_AUTHOR = 100;
+
 const LANGUAGES = {
   zh: '中文', en: '英文', ja: '日文', ko: '韓文', fr: '法文', de: '德文',
   es: '西班牙文', vi: '越南文', th: '泰文', id: '印尼文', und: '未標示語言',
@@ -131,6 +135,23 @@ async function livePublishers(api) {
     }));
   } catch (err) {
     console.error('! no publishers (' + err.message + '): listing the largest of the last rebuild');
+    return null;
+  }
+}
+
+/* The authors worth listing, or null without an answer. */
+async function liveAuthors(api) {
+  try {
+    const res = await fetch(api + '/api/authors?min=' + MIN_BOOKS, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const { authors } = await res.json();
+    if (!authors.length) throw new Error('none');
+    return authors.map(([name, total]) => ({
+      facet: 'author', value: name, name, spec: FACETS.author,
+      dir: scopePath('author', name).replace(/^\/|\/$/g, ''), total,
+    }));
+  } catch (err) {
+    console.error('! no authors (' + err.message + '): leaving them out');
     return null;
   }
 }
@@ -293,13 +314,15 @@ function indexPage(shell, groups, books) {
     const spec = FACETS[facet];
     return '<section><h2 id="' + spec.en + '">' + esc(spec.label) +
       ' <small>' + list.length + '</small></h2>\n<ul>\n' +
-      list.map((s) => '<li><a href="' + esc(href(s.dir)) + '" data-filter="' + esc(appLink(s.facet, s.names || s.value)) + '">' +
+      list.map((s) => '<li><a href="' + esc(href(s.dir)) + '"' +
+        // The app has no filter for authors: their pages have all their books.
+        (facet === 'author' ? '' : ' data-filter="' + esc(appLink(s.facet, s.names || s.value)) + '"') + '>' +
         esc(s.name) + '</a> <span class="n">' + s.total.toLocaleString('en-US') + '</span></li>').join('\n') +
       '\n</ul></section>';
   }).join('\n');
 
   const title = '瀏覽全部分類 — 義守書店 justbooks.store';
-  const desc = '義守書店的 ' + total + ' 個書刊分類：按出版者、類別、出版年份及語言瀏覽香港及臺灣書目。';
+  const desc = '義守書店的 ' + total + ' 個書刊分類：按出版者、' + (groups.author ? '作者、' : '') + '類別、出版年份及語言瀏覽香港及臺灣書目。';
   return appPage(shell, { title, name: title, desc, url: ORIGIN + '/browse/' }, [
     ['<div id="scopes-view" hidden>', '<div id="scopes-view">'],
     ['<p class="count" id="scopes-count"></p>',
@@ -330,9 +353,9 @@ async function main() {
   for (const s of scopes) s.name = displayName(s);
 
   const publishers = PUBLISHER_PAGES ? await livePublishers(manifest.api) : null;
-  const listed = publishers
-    ? publishers.filter((p) => p.total >= BROWSE_MIN).concat(scopes.filter((s) => s.facet !== 'publisher'))
-    : scopes;
+  const authors = AUTHOR_PAGES ? await liveAuthors(manifest.api) : null;
+  const listed = (publishers ? publishers.filter((p) => p.total >= BROWSE_MIN) : scopes.filter((s) => s.facet === 'publisher'))
+    .concat((authors || []).filter((a) => a.total >= BROWSE_MIN_AUTHOR), scopes.filter((s) => s.facet !== 'publisher'));
 
   const groups = {};
   for (const s of listed) (groups[s.facet] = groups[s.facet] || []).push(s);
@@ -369,7 +392,7 @@ async function main() {
   written++;
 
   const urls = [ORIGIN + '/', ORIGIN + '/browse/', ORIGIN + '/privacy']
-    .concat(listed.filter((s) => !publishers || s.facet !== 'publisher').map((s) => ORIGIN + href(s.dir)));
+    .concat(listed.filter((s) => s.facet !== 'author' && (!publishers || s.facet !== 'publisher')).map((s) => ORIGIN + href(s.dir)));
   fs.writeFileSync(path.join(DEST, 'sitemap-pages.xml'), sitemap(urls));
 
   // Books only once the Worker answers for them (publish-dir.sh asks): until
@@ -380,6 +403,14 @@ async function main() {
     fs.writeFileSync(path.join(DEST, 'sitemap-publishers.xml'),
       sitemap(publishers.slice(0, SITEMAP_MAX).map((p) => ORIGIN + href(p.dir))));
     maps.push('sitemap-publishers.xml');
+  }
+  if (authors) {
+    authors.sort((a, b) => b.total - a.total);
+    for (let i = 0; i < authors.length; i += SITEMAP_MAX) {
+      const name = 'sitemap-authors-' + (i / SITEMAP_MAX + 1) + '.xml';
+      fs.writeFileSync(path.join(DEST, name), sitemap(authors.slice(i, i + SITEMAP_MAX).map((a) => ORIGIN + href(a.dir))));
+      maps.push(name);
+    }
   }
   let keys = [];
   if (process.env.BOOK_PAGES === '1') {

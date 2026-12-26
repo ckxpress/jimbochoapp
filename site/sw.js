@@ -49,6 +49,7 @@ var SHELL = [
   'entities.js',
   'dedupe.js',
   'book-url.js',
+  'author-names.js',
   'user-url.js',
   'schema.js',
   'auth-config.js',

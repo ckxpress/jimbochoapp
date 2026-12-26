@@ -1995,7 +1995,7 @@
       _ds: r.dataset,
       title: deco(r.title),
       subtitle: deco(r.subtitle),
-      authors: r.authors ? String(r.authors).split(', ').map(deco) : [],
+      authors: window.AuthorNames.split(deco(r.authors)),
       publisher: deco(r.publisher),
       year: r.year,
       isbn: r.isbn,
@@ -2122,11 +2122,9 @@
     rec.cover = r.cover ? { url: r.cover } : null;
 
     if (!rec.authors) {
-      rec.authors = r.authors
-        ? String(r.authors).split(', ').map(function (n) {
-            return { name: deco(n), display: deco(n) };
-          })
-        : [];
+      rec.authors = window.AuthorNames.split(deco(r.authors)).map(function (n) {
+        return { name: n, display: n };
+      });
     }
     if (!rec.series && r.series) rec.series = { title: deco(r.series), raw: deco(r.series) };
     if (!rec.price && typeof r.price === 'number') {
@@ -2678,7 +2676,7 @@
 
     (row.authors || []).forEach(function (name, i) {
       if (i) meta.appendChild(document.createTextNode('、'));
-      meta.appendChild(metaLink(name, searchHref(name), terms, '搜尋著者：' + name));
+      meta.appendChild(metaLink(name, authorHref(name), terms, '著者：' + name));
     });
 
     if ((row.authors || []).length) meta.appendChild(document.createElement('br'));
@@ -2710,11 +2708,19 @@
     );
   }
 
-  function authorHref(author) {
-    // Search the name as it is displayed and indexed: the catalogue stores it
-    // inverted ("Luk, Ming Man Liza") but the index holds the natural form, so
-    // searching the raw value finds nothing.
-    return searchHref(author.display || author.name);
+  /** The author's page, or a search for the name where it has none. */
+  function authorHref(text) {
+    var name = manifest && manifest.authorPages && window.AuthorNames.nameOf(text);
+    return (name && window.scopeHref('author', name)) || searchHref(text);
+  }
+
+  /** A book's authors, each linked. The record stores a name inverted ("Luk,
+   * Ming Man Liza"); its display form is what the pages and the index have. */
+  function authorLinks(book) {
+    var line = (book.authors || []).map(function (a) { return a.display || a.name; }).join(', ');
+    return window.AuthorNames.split(line).map(function (name) {
+      return metaLinkHtml(name, authorHref(name), '著者：' + name);
+    }).join(' · ');
   }
 
   function metaLink(text, href, terms, label) {
@@ -3595,10 +3601,7 @@
   }
 
   function detailHtml(book, row) {
-    var authors = (book.authors || []).map(function (a) {
-      var name = a.display || a.name;
-      return metaLinkHtml(name, authorHref(a), '搜尋著者：' + name);
-    });
+    var authors = authorLinks(book);
 
     var out = [];
     out.push('<div class="detail">');
@@ -3610,7 +3613,7 @@
     if (book.subtitle) out.push('<p class="sub">' + escapeHtml(book.subtitle) + '</p>');
     // As on the cards: the author, and the publisher right under.
     var by = [
-      authors.join(' · '),
+      authors,
       book.publisher
         ? metaLinkHtml(book.publisher, publisherHref(book.publisher), '瀏覽出版者：' + book.publisher)
         : '',
@@ -3652,12 +3655,7 @@
     row2(
       out,
       '著者',
-      (book.authors || [])
-        .map(function (a) {
-          var name = a.display || a.name;
-          return metaLinkHtml(name, authorHref(a), '搜尋著者：' + name);
-        })
-        .join(' · '),
+      authors,
       true
     );
     row2(out, '版次', book.edition);

@@ -10,13 +10,16 @@
  * without asking for it again.
  *
  * justbooks.store/@<username> is done the same way (docs/usernames.md), and
- * so is /publisher/<name>/ (docs/publisher-pages.md).
+ * so are /publisher/<name>/ (docs/publisher-pages.md) and /author/<name>/
+ * (docs/author-pages.md).
  */
 import BookUrl from '../../site/book-url.js';
 import UserUrl from '../../site/user-url.js';
 import { findBook } from './book.js';
 import { findPerson, publicPage } from './market.js';
 import { findPublisher } from './publisher.js';
+import { authorBooks, findAuthor } from './author.js';
+import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
 import ScopePage from '../../tools/lib/scope-page.js';
 
@@ -70,44 +73,57 @@ export async function bookPage(request, env, shell = siteShell) {
  * own address. `booksOf(names, limit)` answers the first books under any of
  * the names, as { rows, total }.
  */
-export async function publisherPage(request, env, booksOf, shell = siteShell) {
+export function publisherPage(request, env, booksOf, shell = siteShell) {
+  return namePage('publisher', request, shell, (key) => findPublisher(env, key),
+    async ({ names, near }) => ({ names, near, ...(await booksOf(names)) }));
+}
+
+/** /author/<name>/, the same, with ?page=2 and on for the rest of the books. */
+export function authorPage(request, env, shell = siteShell) {
+  const n = Number(new URL(request.url).searchParams.get('page')) || 1;
+  return namePage('author', request, shell, (key) => findAuthor(env, key), (found) => authorBooks(env, found, n));
+}
+
+/**
+ * The page of a name. `find(key)` answers whose address it is, as { name, … },
+ * or null; `load` of that answers what ScopePage.page() shows.
+ */
+async function namePage(facet, request, shell, find, load) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
   const url = new URL(request.url);
-  let key = url.pathname.replace(/^\/publisher\/?/, '').replace(/\/$/, '');
-  try { key = decodeURIComponent(key); } catch (err) { /* no such publisher */ }
+  const dir = '/' + ScopePath.SCOPE_DIR[facet] + '/';
+  let key = url.pathname.slice(dir.length).replace(/\/$/, '');
+  try { key = decodeURIComponent(key); } catch (err) { /* no such name */ }
   if (!key) return redirect('/browse/');
 
   let scope = null;
   let failed = false;
   try {
-    const found = await findPublisher(env, key);
+    const found = await find(key);
     if (found) {
-      const at = ScopePath.scopeHref('publisher', found.name);
+      const at = ScopePath.scopeHref(facet, found.name);
       // Decoded, as clients differ in which characters of a name they encode.
-      if (decodeURIComponent(at) !== '/publisher/' + key + '/' || !url.pathname.endsWith('/')) return redirect(at + url.search, 300);
-      const { rows, total } = await booksOf(found.names);
-      if (rows.length) {
+      if (decodeURIComponent(at) !== dir + key + '/' || !url.pathname.endsWith('/')) return redirect(at + url.search, 300);
+      const loaded = await load(found);
+      if (loaded.rows.length) {
         scope = {
-          facet: 'publisher',
+          facet,
           value: found.name,
-          names: found.names,
-          spec: ScopePage.FACETS.publisher,
-          dir: ScopePath.scopePath('publisher', found.name).replace(/^\/|\/$/g, ''),
-          total,
-          rows,
-          near: found.near,
+          spec: ScopePage.FACETS[facet],
+          dir: ScopePath.scopePath(facet, found.name).replace(/^\/|\/$/g, ''),
+          ...loaded,
         };
       }
     }
   } catch (err) {
-    console.error('publisher page', key, err && err.message);
+    console.error(facet + ' page', key, err && err.message);
     failed = true;
   }
 
   const html = await shell();
   const body = () => (scope
     ? ScopePage.page(html, scope, scope.value, scope.near.map((name) => ({
-      name, dir: ScopePath.scopePath('publisher', name).replace(/^\/|\/$/g, ''),
+      name, dir: ScopePath.scopePath(facet, name).replace(/^\/|\/$/g, ''),
     })))
     : plain(html));
   return new Response(request.method === 'HEAD' ? null : body(), {
@@ -232,7 +248,7 @@ export function render(html, book) {
 }
 
 function schemaOrg({ row }, name, url) {
-  const authors = String(row.authors || '').split(', ').filter(Boolean);
+  const authors = AuthorNames.names(row.authors);
   return {
     '@context': 'https://schema.org',
     '@type': 'Book',

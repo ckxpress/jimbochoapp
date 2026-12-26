@@ -39,6 +39,8 @@ on:
       - 'tools/d1/statements.js'
       - 'tools/d1/publishers.js'
       - 'tools/d1/publishers.sql'
+      - 'tools/d1/authors.js'
+      - 'tools/d1/authors.sql'
       - 'site/schema.js'
       # Bundled into the Worker: a change to either changes what it runs.
       - 'site/data/sf-points.json'
@@ -56,7 +58,9 @@ on:
       - 'site/doc-codec.js'
       - 'tools/lib/scope-page.js'
       - 'site/scope-path.js'
+      - 'site/author-names.js'
       - 'tools/publishers/**'
+      - 'tools/authors/**'
       - '.github/workflows/worker.yml'
   pull_request:
     paths:
@@ -79,7 +83,9 @@ on:
       - 'site/doc-codec.js'
       - 'tools/lib/scope-page.js'
       - 'site/scope-path.js'
+      - 'site/author-names.js'
       - 'tools/publishers/**'
+      - 'tools/authors/**'
       - '.github/workflows/worker.yml'
 
 concurrency:
@@ -102,6 +108,7 @@ jobs:
           npm run test:market
           npm run test:books
           npm run test:publishers
+          npm run test:authors
           npm run test:editions
           npm run test:sf
           npm run test:english
@@ -180,3 +187,13 @@ jobs:
         run: |
           [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
           { echo "### Formats"; node tools/d1/editions.js jimbocho-search; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # After the formats, so that a book in three of them counts once.
+      - name: Bring the authors' names up to date
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
+          { echo "### Authors"; node --max-old-space-size=6000 tools/d1/authors.js jimbocho-search; } | tee -a "$GITHUB_STEP_SUMMARY"
