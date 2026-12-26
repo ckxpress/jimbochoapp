@@ -805,29 +805,6 @@ a {
   color: var(--text-faint);
   margin: 0;
 }
-/* "另有 N 筆相同書目" — the card standing for more than one record.
-   Deliberately quieter than the tags beside it: it is a note about the
-   catalogue, not a fact about the book, and a reader who does not care why
-   there were six identical cards yesterday should be able to skim past it. */
-.card-dupes {
-  font-size: 11.5px;
-  color: var(--text-faint);
-  margin: 4px 0 0;
-  cursor: help;
-}
-.card-dupes::before {
-  content: '';
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  margin-right: 5px;
-  vertical-align: 1px;
-  background: var(--accent-ink);
-}
-.grid.list .card-dupes {
-  font-size: 12.5px;
-}
 
 mark {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -901,9 +878,6 @@ mark {
     align-items: center;
     min-height: 27px; /* 我有, so the tags sit level with it */
     margin: 0 16px 0 0;
-  }
-  .card-notes .card-dupes {
-    margin-right: 16px;
   }
   .card-foot .own-inline {
     margin-left: 0;
@@ -1008,6 +982,26 @@ a.tag-link:focus-visible {
 }
 .detail .byline a {
   color: var(--accent-ink);
+}
+.detail .formats {
+  border-collapse: collapse;
+  margin: 0 0 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.detail .formats th {
+  padding: 2px 20px 2px 0;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
+}
+.detail .formats th span {
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.detail .formats td {
+  padding: 2px 0;
+  color: var(--text-dim);
 }
 /* In the metadata tables the links sit in ordinary body text, so they need
    the same underline the cards use rather than relying on colour alone. */

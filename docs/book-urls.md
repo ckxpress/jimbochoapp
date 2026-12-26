@@ -59,6 +59,22 @@ The build knows the ISBNs from the files in git and asks the API for the
 numbers (`/api/book-numbers`). If that fails, only the `na` books are left out,
 until the next deploy.
 
+## One book in several formats
+
+The paperback, the EPUB and the PDF of a book each have an ISBN. They are one
+entry in every list, and one page, at the paperback's ISBN; the page lists every
+ISBN with its format. The other ISBNs redirect (301) to it and are not in the
+sitemap, and a search for any of them finds the paperback.
+
+The rules are in `tools/lib/editions.js`: the title, subtitle, publisher, author
+and edition must agree, and only different formats are joined, so two paperbacks
+with two ISBNs stay two books. Without a paperback the hardback leads, then
+EPUB, PDF, 電子書 and 有聲書. A record that states no format counts as paper.
+
+`tools/d1/editions.js` writes the answer to D1 after every Worker deploy and
+catalogue sync. Lists precomputed by the build change at the next rebuild.
+Test: `npm run test:editions`.
+
 ## Other addresses
 
 - `/#/book/<record id>`, the address until Dec 2026, is changed to the new one

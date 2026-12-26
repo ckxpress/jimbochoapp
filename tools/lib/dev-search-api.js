@@ -133,8 +133,9 @@ function handle(req, res, url) {
       }
 
       const env = devEnv();
-      const where = W.buildWhere(q, filters);
-      const rows = await W.withPaths(env, await W.page(env, where, sort, limit, offset));
+      const where = W.buildWhere((q && await W.isbnSearch(env, q)) || q, filters);
+      const found = await W.page(env, where, sort, limit, offset);
+      const rows = await W.asBooks(env, found);
       const total = await W.count(env, where, filters);
       const facets = wantFacets ? await W.facetCounts(env, where, filters) : {};
 
@@ -145,7 +146,8 @@ function handle(req, res, url) {
       });
       res.end(JSON.stringify({
         rows,
-        total: total.n,
+        taken: found.length,
+        total: offset === 0 && found.length < limit ? rows.length : total.n,
         totalExact: total.exact,
         facetScan: W.FACET_SCAN_CAP,
         facets,

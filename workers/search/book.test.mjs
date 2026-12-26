@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './index.js';
 import { bookPage } from './page.js';
+import { sameBookIds } from './book.js';
 import zlib from 'node:zlib';
 import BookUrl from '../../site/book-url.js';
 import BookFormat from '../../tools/lib/format.js';
@@ -127,7 +128,7 @@ add('3ook:0xdef', '9786269836239', '不明白');
 add('3ook:0x123', '9789620701238', '香港文學史');
 const formats = async () => Object.fromEntries((await api('/api/search?ids=ncl-2024:9786269836222,ncl-holdings:005340114,ncl-2024:9786269836239,3ook:0xdef,3ook:0x123,hkpl-2025:1,open-library:OL26836265M')).rows.map((r) => [r.id, r.format]));
 let got = await formats();
-check('no details loaded: rows still come, without a format', Object.keys(got).length === 7 && Object.values(got).every((v) => v === ''), got);
+check('no details loaded: rows still come, as paper unless an ebook shop\'s', Object.keys(got).length === 7 && got['ncl-2024:9786269836222'] === '紙本' && got['3ook:0xdef'] === '電子書', got);
 db.exec(read('tools', 'd1', 'docs.sql'));
 doc('ncl-2024:9786269836222', tw('平裝'));
 doc('ncl-holdings:005340114', { notes: '國圖入藏年度：2024' });
@@ -138,10 +139,46 @@ doc('hkpl-2025:1', { notes: '內容以簡體字排版' });
 got = await formats();
 check('search rows say paper or EPUB', got['ncl-2024:9786269836222'] === '紙本' && got['ncl-2024:9786269836239'] === 'EPUB', got);
 check('a record that does not say takes it from its ISBN', got['ncl-holdings:005340114'] === '紙本' && got['3ook:0xdef'] === 'EPUB', got);
-check('but not from an ebook shop listing the printed ISBN', got['hkpl-2025:1'] === '' && got['3ook:0x123'] === '電子書', got);
-check('an English title says nothing', got['open-library:OL26836265M'] === '', got);
+check('but not from an ebook shop listing the printed ISBN', got['hkpl-2025:1'] === '紙本' && got['3ook:0x123'] === '電子書', got);
+check('what does not say is paper', got['open-library:OL26836265M'] === '紙本', got);
 d = await api('/api/record?key=9786269836239');
 check('the book page has it too', d.row.format === 'EPUB', d.row);
+
+/* ---- one book in several formats, each with an ISBN (tools/d1/editions.sql) */
+db.exec(read('tools', 'd1', 'editions.sql'));
+db.exec(`INSERT INTO editions VALUES ('ncl-2024:9786269836222', 'ncl-2024:9786269836222'), ('ncl-2024:9786269836239', 'ncl-2024:9786269836222');
+  INSERT INTO other_isbns VALUES ('9786269836246', 'ncl-2024:9786269836222')`);
+db.prepare('UPDATE books SET cover = ? WHERE id = ?').run('https://c/epub.jpg', 'ncl-2024:9786269836239');
+for (const id of ['ncl-2024:9786269836222', 'ncl-holdings:005340114', 'ncl-2024:9786269836239', '3ook:0xdef']) {
+  const row = db.prepare('SELECT rowid, isbn FROM books WHERE id = ?').get(id);
+  db.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').run(row.rowid, '不 明 白 ' + row.isbn);
+}
+const find = (q) => api('/api/search?facets=0&q=' + encodeURIComponent(q));
+d = await find('"不" AND "明" AND "白"*');
+check('a search lists the book once, as the paperback', d.rows.length === 1 && d.rows[0].id === 'ncl-2024:9786269836222' &&
+  d.rows[0].show_isbn === '9786269836222' && d.rows[0].format === '紙本', d.rows);
+check('with every record of it, and the cover another format has', d.rows[0].ids.length === 4 && d.rows[0].cover === 'https://c/epub.jpg', d.rows[0]);
+check('one book is counted, and four records passed', d.total === 1 && d.taken === 4, d);
+d = await api('/api/search?facets=0&limit=1&q=' + encodeURIComponent('"不"'));
+check('a page moves on by records', d.rows.length === 1 && d.taken === 1 && d.total === 4, d);
+for (const q of ['"9786269836222"*', '"9786269836239"*', '"9786269836246"*', '"978" AND "626" AND "98362" AND "39"*']) {
+  d = await find(q);
+  check('searching ' + q + ' finds the paperback', d.rows.length === 1 && d.rows[0].show_isbn === '9786269836222', d.rows);
+}
+d = await api('/api/record?key=9786269836239');
+check('the page is the paperback\'s, whichever ISBN is asked for', d.path === '9786269836222' && d.row.id === 'ncl-2024:9786269836222' && d.same.length === 4, d);
+check('and lists each ISBN with its format', d.row.isbns.map((e) => e.isbn + e.format).join() === '9786269836222紙本,9786269836239EPUB', d.row.isbns);
+d = await get('/isbn/9786269836239');
+check('the address of the EPUB moves to it', d.status === 301 && d.to === at('9786269836222'), d);
+d = await api('/api/record?key=9786269836246');
+check('as does an ISBN only the details give', d.path === '9786269836222', d);
+d = await api('/api/search?ids=3ook:0xdef');
+check('a shelf keeps the copy it has, linked to the book', d.rows[0].id === '3ook:0xdef' && d.rows[0].format === 'EPUB' && d.rows[0].path === '9786269836222', d.rows);
+got = (await sameBookIds(env, ['3ook:0xdef'])).get('3ook:0xdef');
+check('copies of any format are offered together', got.length === 4 && got.includes('ncl-2024:9786269836222'), got);
+db.exec("DELETE FROM books WHERE id = 'ncl-2024:9786269836222'");
+d = await api('/api/record?key=9786269836239');
+check('a lead that is gone leaves the other formats a page', d.path === '9786269836239' && d.row.format === 'EPUB', d);
 
 /* ---- the page */
 let r = await get('/isbn/9786267792230');

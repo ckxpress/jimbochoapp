@@ -18,19 +18,19 @@
  */
 
 import { avatarImage, handleMarket } from './market.js';
-import { COLUMNS, findBook, listNumbers, withPaths } from './book.js';
+import { asBooks, COLUMNS, findBook, isbnSearch, listNumbers, withPaths } from './book.js';
 import { bookPage, publisherPage, userPage } from './page.js';
 import { listPublishers } from './publisher.js';
 import Outside from '../../tools/d1/outside.js';
 
-export { COLUMNS, findBook, withPaths };
+export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
 
 /* Bumped by hand whenever this file changes, and returned with every search
  * response, so what is running can be told apart from what is in the
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-26b';
+const VERSION = '2026-12-26c';
 
 const PAGE_MAX = 60;
 
@@ -261,9 +261,9 @@ export default {
         });
       }
 
-      const where = buildWhere(q, filters);
+      const where = buildWhere((q && await isbnSearch(metered, q)) || q, filters);
       if (heldParam === '1') {
-        const held = await withPaths(metered, await heldBooks(metered, where, sort, HELD_MAX));
+        const held = await asBooks(metered, await heldBooks(metered, where, sort, HELD_MAX));
         return json({ rows: held, total: held.length, v: VERSION }, 200, {
           'cache-control': 'public, max-age=300',
           'x-rows-read': String(meter.rows),
@@ -274,7 +274,8 @@ export default {
         ? await page(metered, where, sort, limit, offset)
         : await heldFirstPage(metered, where, sort, limit, offset);
       const [placed, total, facets] = await Promise.all([
-        withPaths(metered, rows),
+        // The shelf scanner looks for the very copy in the photo.
+        heldParam === 'off' ? withPaths(metered, rows) : asBooks(metered, rows),
         count(metered, where, filters),
         wantFacets ? facetCounts(metered, where, filters) : {},
       ]);
@@ -284,7 +285,17 @@ export default {
         // The file backend has its own, larger cap: reading 600 rows is
         // cheap there and expensive here, and a client that assumed one
         // number for both would mark the wrong counts approximate.
-        { rows: placed, total: total.n, totalExact: total.exact, facetScan: FACET_SCAN_CAP, facets, v: VERSION },
+        // `taken` is how far this page moves the offset: several formats of one
+        // book are one row. When everything fits here, the total is of books.
+        {
+          rows: placed,
+          taken: rows.length,
+          total: offset === 0 && rows.length < limit ? placed.length : total.n,
+          totalExact: total.exact,
+          facetScan: FACET_SCAN_CAP,
+          facets,
+          v: VERSION,
+        },
         200,
         {
           // Short, because the catalogue is rebuilt and the same URL must not
@@ -472,7 +483,7 @@ export async function booksOf(env, names) {
   const filters = { publisher: names };
   const where = buildWhere('', filters);
   const [rows, total] = await Promise.all([
-    page(env, where, 'relevance', PAGE_MAX, 0).then((found) => withPaths(env, found)),
+    page(env, where, 'relevance', PAGE_MAX, 0).then((found) => asBooks(env, found)),
     count(env, where, filters),
   ]);
   return { rows, total: total.n };

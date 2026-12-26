@@ -287,6 +287,8 @@ jobs:
             echo "> New books have no \`/book/b…\` number yet; the next Worker deploy adds them." >> "$GITHUB_STEP_SUMMARY"
           node tools/d1/publishers.js jimbocho-search ||
             echo "> Publisher names were not updated; the next Worker deploy does it." >> "$GITHUB_STEP_SUMMARY"
+          node tools/d1/editions.js jimbocho-search ||
+            echo "> The formats of new books were not joined; the next Worker deploy does it." >> "$GITHUB_STEP_SUMMARY"
           {
             echo
             echo "> Applied."

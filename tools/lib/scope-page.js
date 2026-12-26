@@ -76,11 +76,7 @@ function hue(text) {
  * its own in place of these, from #scope-rows. */
 function bookItem(row) {
   const title = row.title || '無題';
-  /* The catalogue holds 8,190 books under more than one record, and three
-   * records of 七星物語 in a row looks like a bug until you can see that
-   * their ISBNs differ. They are separate editions and belong on the page;
-   * what was missing was the thing that tells them apart. */
-  const meta = [authorsOf(row), row.publisher, row.year, row.isbn]
+  const meta = [authorsOf(row), row.publisher, row.year, row.show_isbn || row.isbn]
     .filter(Boolean).join(' · ');
   const h = hue(row.id || title);
   return '<article class="card"><div class="cover">' +

@@ -17,6 +17,7 @@
     "test:worker": "node workers/search/meter.test.mjs",
     "test:market": "node --no-warnings workers/search/market.test.mjs",
     "test:books": "node --no-warnings workers/search/book.test.mjs",
+    "test:editions": "node tools/editions.test.js",
     "test:publishers": "node --no-warnings tools/publishers/names.test.mjs && node --no-warnings workers/search/publisher.test.mjs",
     "test:sf": "node tools/sf-points.test.js",
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js && node tools/ean13.test.js",

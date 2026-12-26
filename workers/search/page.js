@@ -197,7 +197,7 @@ export function render(html, book) {
   const title = BookUrl.titleOf(row) || '無題';
   const full = title + (row.subtitle ? '：' + row.subtitle : '');
   const by = [row.authors, row.publisher, row.year].filter(Boolean).join(' · ');
-  const isbn = BookUrl.isbnOf(row);
+  const isbn = row.show_isbn || BookUrl.isbnOf(row);
   const desc = [by, isbn && 'ISBN ' + isbn, '在義守書店查看資料、購買或轉讓二手書。'].filter(Boolean).join('。').replace(/。。/g, '。');
   const url = SITE + BookUrl.at(book.path);
   const image = /^https:\/\//.test(row.cover || '') ? row.cover : SITE + '/icons/icon-512.png';
@@ -222,7 +222,7 @@ export function render(html, book) {
     '<div id="detail-view"><div class="detail"><h1>' + esc(title) + '</h1>' +
       (row.subtitle ? '<p class="sub">' + esc(row.subtitle) + '</p>' : '') +
       (by ? '<p class="byline">' + esc(by) + '</p>' : '') +
-      (isbn ? '<p>ISBN ' + isbn + '</p>' : '') +
+      (row.isbns || []).map((e) => '<p>' + esc(e.format) + (e.isbn ? ' ISBN ' + e.isbn : '') + '</p>').join('') +
       (book.siblings.length
         ? '<ul class="siblings">' + book.siblings.map((s) =>
           '<li><a href="' + esc(BookUrl.at(s.path)) + '">' + esc(BookUrl.titleOf(s)) + '</a></li>').join('') + '</ul>'
@@ -242,7 +242,7 @@ function schemaOrg({ row }, name, url) {
     ...(authors.length ? { author: authors.map((a) => ({ '@type': 'Person', name: a })) } : {}),
     ...(row.publisher ? { publisher: { '@type': 'Organization', name: row.publisher } } : {}),
     ...(row.year ? { datePublished: String(row.year) } : {}),
-    ...(BookUrl.isbnOf(row) ? { isbn: row.isbn } : {}),
+    ...(row.show_isbn || BookUrl.isbnOf(row) ? { isbn: row.show_isbn || row.isbn } : {}),
     ...(row.language && row.language !== 'und' ? { inLanguage: row.language } : {}),
     ...(/^https:\/\//.test(row.cover || '') ? { image: row.cover } : {}),
   };
