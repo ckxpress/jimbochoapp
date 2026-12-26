@@ -21,6 +21,10 @@
  * fit more than one printed book it joins the one of its own year and edition,
  * or none.
  *
+ * A reprint registered without an ISBN joins the printed book it repeats: the
+ * same title, publisher and author, and the same number of pages. The Hong Kong
+ * list gives such printings a month at the end of the subtitle.
+ *
  * Used by tools/d1/editions.js, build-sqlite.js and build-pages.js.
  * Test: npm run test:editions
  */
@@ -67,6 +71,7 @@ function digest(rec) {
     year: Number(rec.year) || 0,
     edition: editionKey(rec.edition),
     authors: (rec.authors || []).map((a) => fold(a.display || a.name)).filter((a) => a.length > 1),
+    pages: (rec.physical && Number(rec.physical.pages)) || 0,
     isbns: (rec.isbns || []).map((e) => e.isbn13).filter(Boolean),
   };
 }
@@ -96,6 +101,8 @@ function unitOf(records) {
     publishers: records.map((r) => r.publisher).filter(Boolean),
     year: first('year') || 0,
     edition: first('edition'),
+    pages: first('pages') || 0,
+    printing: fold(plain(records[0].title) + plain(records[0].subtitle).replace(/[.\s]*\d{4}\s*年(\s*\d{1,2}\s*月)?\s*$/, '')),
     authors: [...new Set(records.flatMap((r) => r.authors))],
   };
 }
@@ -127,6 +134,27 @@ function join(units) {
   return groups.filter((g) => g.length > 1);
 }
 
+/** Adds to `leads` each reprint without an ISBN that repeats just one book. */
+function joinReprints(units, leads) {
+  const paper = units.filter((u) => u.kind.startsWith('paper:') && u.pages && u.authors.length && u.mains.length);
+  const keyOf = (u) => u.printing + '|' + u.pages;
+  const printed = new Map();
+  for (const u of paper) {
+    if (!u.isbn) continue;
+    if (!printed.has(keyOf(u))) printed.set(keyOf(u), []);
+    printed.get(keyOf(u)).push(u);
+  }
+  for (const u of paper) {
+    if (u.isbn || leads.has(u.id)) continue;
+    const fits = (printed.get(keyOf(u)) || []).filter((b) => b.mains.some((m) => u.mains.includes(m)) &&
+      b.authors.some((x) => u.authors.some((y) => alike(x, y))) && Math.abs(b.year - u.year) <= 2);
+    if (fits.length !== 1) continue;
+    const lead = leads.get(fits[0].id) || fits[0].id;
+    leads.set(lead, lead);
+    leads.set(u.id, lead);
+  }
+}
+
 /**
  * {
  *   leads: book -> the book that leads it, both by the id of the record that
@@ -155,10 +183,12 @@ function editions(records) {
   const main = mainNames(publishers, new Map());
 
   const byTitle = new Map();
+  const units = [];
   for (const records of books) {
     const u = unitOf(records);
     if (!KINDS.includes(u.kind)) continue; // a disc or a tape is not the book
     u.mains = [...new Set(u.publishers.map((p) => main.get(p) || p))];
+    units.push(u);
     for (const key of u.keys) {
       if (!byTitle.has(key)) byTitle.set(key, []);
       byTitle.get(key).push(u);
@@ -166,13 +196,15 @@ function editions(records) {
   }
 
   const leads = new Map();
-  for (const units of byTitle.values()) {
-    if (units.length < 2) continue;
+  for (const named of byTitle.values()) {
+    if (named.length < 2) continue;
     // A book already joined under another of its titles stays where it is.
-    for (const [lead, ...others] of join(units.filter((u) => !leads.has(u.id)))) {
+    for (const [lead, ...others] of join(named.filter((u) => !leads.has(u.id)))) {
       for (const u of [lead, ...others]) leads.set(u.id, lead.id);
     }
   }
+
+  joinReprints(units, leads);
 
   const extra = [];
   for (const r of records) for (const isbn of new Set(r.isbns)) if (!byIsbn.has(isbn)) extra.push([isbn, r.id]);

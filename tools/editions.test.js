@@ -41,6 +41,15 @@ is('not years apart', '', book('平裝', { edition: '' }), book('EPUB', { year: 
 is('punctuation and an English title aside', '0+1', book('平裝', { title: '不明白= I do not understand' }), book('EPUB', { title: '不,明白' }));
 is('a disc is not the book', '', book('平裝'), book('光碟', { notes: '', physical: { raw: '1張DVD' } }));
 
+const first = { subtitle: '香港法律101. 2024年6月', physical: { raw: 'xv, 218 頁', pages: 218 } };
+const again = { ...first, subtitle: '香港法律101. 2024年7月', edition: '第2版', isbn: '' };
+is('a reprint without an ISBN joins the book it repeats', '0+1+2', book('平裝', first), book('平裝', again), book('', { ...again, subtitle: '香港法律101. 2024年8月', edition: '第3版' }));
+is('not with other pages', '', book('平裝', first), book('平裝', { ...again, physical: { raw: '230 頁', pages: 230 } }));
+is('not a new edition with an ISBN', '', book('平裝', first), book('平裝', { ...again, isbn: '9786269836999' }));
+const ed = (edition, notes) => BookFormat.editionOf({}, { edition, notes });
+check('a card names the edition, but not a first one', ed('第二版') === '第二版' && ed('初版') === '' && ed('第1版') === '' && ed('') === '' &&
+  ed('初版', '裝訂：精裝') === '精裝' && ed('11版') === '11版' && ed('2nd ed') === '2nd ed', [ed('11版'), ed('初版', '裝訂：精裝')]);
+
 const two = book('平裝', { isbns: [{ isbn13: '9786269999991', qualifier: '精裝' }] });
 check('an ISBN only the details give is kept', JSON.stringify(editions([digest(two)]).extra) === JSON.stringify([['9786269999991', two.id]]));
 

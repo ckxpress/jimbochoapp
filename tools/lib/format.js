@@ -126,7 +126,18 @@ var BookFormat = (function () {
     return { soft: 0, '': 1, special: 2, hard: 3 }[binding(entry.note)];
   }
 
-  return { of: of, settle: settle, bindingOf: bindingOf, isbnsOf: isbnsOf, rank: rank, ASSUMED: ASSUMED };
+  /**
+   * What tells one printed edition from another on a card: "精裝 · 第二版".
+   * '' for a first edition in paperback, which is what a card without one is.
+   */
+  function editionOf(row, doc) {
+    var said = String((doc && doc.edition) || '').trim();
+    if (/^(初版.*|第?[一1]版.*|1st ed\.?|first ed(ition|\.)?)$/i.test(said)) said = '';
+    var hard = bindingOf(row, doc) === 'hard' && !/精裝|hard/i.test(said) ? '精裝' : '';
+    return [hard, said].filter(Boolean).join(' · ');
+  }
+
+  return { of: of, settle: settle, editionOf: editionOf, bindingOf: bindingOf, isbnsOf: isbnsOf, rank: rank, ASSUMED: ASSUMED };
 })();
 
 module.exports = BookFormat;
