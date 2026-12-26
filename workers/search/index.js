@@ -19,7 +19,8 @@
 
 import { avatarImage, handleMarket } from './market.js';
 import { COLUMNS, findBook, listNumbers, withPaths } from './book.js';
-import { bookPage, userPage } from './page.js';
+import { bookPage, publisherPage, userPage } from './page.js';
+import { listPublishers } from './publisher.js';
 import Outside from '../../tools/d1/outside.js';
 
 export { COLUMNS, findBook, withPaths };
@@ -29,7 +30,7 @@ export { COLUMNS, findBook, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-24a';
+const VERSION = '2026-12-26a';
 
 const PAGE_MAX = 60;
 
@@ -146,6 +147,7 @@ export default {
       return new Response(null, { status: 204, headers: corsFor(request) });
     }
     if (/^\/(isbn|book)(\/|$)/.test(url.pathname)) return bookPage(request, env);
+    if (/^\/publisher(\/|$)/.test(url.pathname)) return publisherPage(request, env, (names) => booksOf(env, names));
     if (/^\/(@|%40)/i.test(url.pathname)) return userPage(request, env);
     if (request.method === 'GET' && url.pathname.startsWith('/api/avatars/')) {
       return avatarImage(env, url.pathname.slice('/api/avatars/'.length));
@@ -172,6 +174,14 @@ export default {
       try {
         const after = clampInt(url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER);
         return json(await listNumbers(env, after), 200, { 'cache-control': 'no-store' });
+      } catch (err) {
+        return json({ error: String(err && err.message || err), v: VERSION }, 500);
+      }
+    }
+    if (url.pathname === '/api/publishers') {
+      try {
+        const min = clampInt(url.searchParams.get('min'), 200, 5, Number.MAX_SAFE_INTEGER);
+        return json({ publishers: await listPublishers(env, min) }, 200, { 'cache-control': 'public, max-age=300' });
       } catch (err) {
         return json({ error: String(err && err.message || err), v: VERSION }, 500);
       }
@@ -455,6 +465,17 @@ export async function page(env, where, sort, limit, offset) {
     ' ORDER BY ' + order(sort, !!where.match) + ' LIMIT ? OFFSET ?';
   const res = await env.DB.prepare(sql).bind(...where.params, limit, offset).all();
   return res.results || [];
+}
+
+/** The first books of a publisher under any of its names, for its page. */
+export async function booksOf(env, names) {
+  const filters = { publisher: names };
+  const where = buildWhere('', filters);
+  const [rows, total] = await Promise.all([
+    page(env, where, 'relevance', PAGE_MAX, 0).then((found) => withPaths(env, found)),
+    count(env, where, filters),
+  ]);
+  return { rows, total: total.n };
 }
 
 const COUNTS_PAGE = 20000;
