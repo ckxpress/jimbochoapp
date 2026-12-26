@@ -20,6 +20,7 @@ const FILL = ['authors', 'cover', 'series', 'language'];
  *
  * Returns the lead's row with
  *   format     what it is a copy of
+ *   edition    which edition, unless it is an ordinary first one
  *   show_isbn  the ISBN to show: the paperback's, if there is one
  *   isbns      [{ isbn, format, note }] of every format, the paperback first
  *   ids        every record in it
@@ -50,6 +51,7 @@ function cardOf(units, docOf) {
   return {
     ...row,
     format: list[0].format,
+    edition: units[0].map((r) => BookFormat.editionOf(r, docOf(r))).find(Boolean) || '',
     show_isbn: list[0].isbn,
     isbns: list,
     ids: units.flat().map((r) => r.id),

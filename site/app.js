@@ -2009,6 +2009,7 @@
       path: r.path,
       vol: r.vol,
       format: r.format || '',
+      edition: r.edition || '',
       // A book in several formats is one row: the ISBN of the paperback, and
       // the ids of all its records.
       showIsbn: r.show_isbn || r.isbn,
@@ -2587,14 +2588,14 @@
     if (row.format && state.view !== 'list') {
       var format = document.createElement('p');
       format.className = 'card-format';
-      format.textContent = row.format;
+      format.textContent = [row.format, row.edition].filter(Boolean).join(' · ');
       body.appendChild(format);
     }
 
     if (state.view === 'list') {
       var tags = document.createElement('div');
       tags.className = 'tagrow';
-      if (row.format) tags.appendChild(tag(row.format));
+      if (row.format) tags.appendChild(tag([row.format, row.edition].filter(Boolean).join(' · ')));
       if (row.classification) {
         tags.appendChild(
           tagLink(

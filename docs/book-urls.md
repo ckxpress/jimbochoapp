@@ -68,7 +68,9 @@ sitemap, and a search for any of them finds the paperback.
 
 The rules are in `tools/lib/editions.js`: the title, subtitle, publisher, author
 and edition must agree, and only different formats are joined, so two paperbacks
-with two ISBNs stay two books. Without a paperback the hardback leads, then
+with two ISBNs stay two books, told apart by the edition on the card (第二版). A
+reprint registered without an ISBN joins the book it repeats, if the number of
+pages is the same. Without a paperback the hardback leads, then
 EPUB, PDF, 電子書 and 有聲書. A record that states no format counts as paper.
 
 `tools/d1/editions.js` writes the answer to D1 after every Worker deploy and
