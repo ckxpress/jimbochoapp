@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './index.js';
 import { bookPage } from './page.js';
+import zlib from 'node:zlib';
 import BookUrl from '../../site/book-url.js';
+import BookFormat from '../../tools/lib/format.js';
+import docCodec from '../../tools/lib/doc-codec.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 globalThis.caches = { default: { match: async () => null, put: async () => {} } };
@@ -99,6 +102,46 @@ const paths = Object.fromEntries(d.rows.map((r) => [r.id, r.path]));
 check('search results carry their address', paths['hkpl-2025:1'] === '9789620701238' &&
   paths['hkpl-2017:2017-2'] === vol2 && paths['hkpl-2017:2017-1'] === '9789888317851' &&
   paths['ncl-holdings:005345438'] === BookUrl.numberKey(before), paths);
+
+/* ---- formats */
+const f = (row, doc) => BookFormat.of(row, doc);
+const tw = (binding, kind) => ({ notes: (kind ? kind + '；' : '') + '分級：普遍級；裝訂：' + binding + '；出版形式：單行本' });
+check('Taiwan says it in 裝訂', f({}, tw('平裝')) === '紙本' && f({}, tw('EPUB', '數位平台電子書')) === 'EPUB' &&
+  f({}, tw('PDF', '數位平台電子書 (EPS)')) === 'PDF' && f({}, tw('線上有聲書(MP3)', '有聲出版品')) === '有聲書' &&
+  f({}, tw('HTML', '數位平台電子書')) === '電子書' && f({}, tw('平裝附MP3光碟')) === '紙本');
+check('the word after the ISBN the record goes by', f({ isbn: '9789888417643' }, { physical: { raw: '21 厘米 28, 240 頁' }, isbns: [
+  { isbn13: '9789888417650', qualifier: '平裝' }, { isbn13: '9789888417643', qualifier: '電子版' }] }) === '電子書' &&
+  f({ isbn: '9786263335417' }, { isbns: [{ isbn13: '9786263335417', qualifier: 'electronic bk. ; PDF' }] }) === 'PDF');
+check('or how it is described', f({}, { physical: { raw: '188 p. : ill. ; 30 cm. + 1 CD' } }) === '紙本' &&
+  f({}, { physical: { raw: '1張DVD(約129分) : 有聲, 彩色 ; 4 3/4吋' } }) === '光碟' &&
+  f({}, { physical: { raw: '1 online resource (33 pages)' } }) === '電子書');
+check('3ook.com sells ebooks', f({ dataset: '3ook', title: '離' }, {}) === '電子書');
+check('no guess where nothing is said', f({ title: "People's Republic" }, { notes: '主題：Dialogues (Plato)、Republic (Plato)' }) === '' && f({}, null) === '');
+
+const doc = (id, rec) => db.prepare('INSERT INTO docs (rowid, hash, doc) SELECT rowid, ?, ? FROM books WHERE id = ?')
+  .run('x', zlib.deflateRawSync(Buffer.from(JSON.stringify(docCodec.encodeDoc(rec)))), id);
+add('ncl-2024:9786269836222', '9786269836222', '不明白');
+add('ncl-holdings:005340114', '9786269836222', '不明白');
+add('ncl-2024:9786269836239', '9786269836239', '不明白');
+add('3ook:0xdef', '9786269836239', '不明白');
+add('3ook:0x123', '9789620701238', '香港文學史');
+const formats = async () => Object.fromEntries((await api('/api/search?ids=ncl-2024:9786269836222,ncl-holdings:005340114,ncl-2024:9786269836239,3ook:0xdef,3ook:0x123,hkpl-2025:1,open-library:OL26836265M')).rows.map((r) => [r.id, r.format]));
+let got = await formats();
+check('no details loaded: rows still come, without a format', Object.keys(got).length === 7 && Object.values(got).every((v) => v === ''), got);
+db.exec(read('tools', 'd1', 'docs.sql'));
+doc('ncl-2024:9786269836222', tw('平裝'));
+doc('ncl-holdings:005340114', { notes: '國圖入藏年度：2024' });
+doc('ncl-2024:9786269836239', tw('EPUB', '數位平台電子書 (EPS)'));
+doc('3ook:0xdef', {});
+doc('3ook:0x123', {});
+doc('hkpl-2025:1', { notes: '內容以簡體字排版' });
+got = await formats();
+check('search rows say paper or EPUB', got['ncl-2024:9786269836222'] === '紙本' && got['ncl-2024:9786269836239'] === 'EPUB', got);
+check('a record that does not say takes it from its ISBN', got['ncl-holdings:005340114'] === '紙本' && got['3ook:0xdef'] === 'EPUB', got);
+check('but not from an ebook shop listing the printed ISBN', got['hkpl-2025:1'] === '' && got['3ook:0x123'] === '電子書', got);
+check('an English title says nothing', got['open-library:OL26836265M'] === '', got);
+d = await api('/api/record?key=9786269836239');
+check('the book page has it too', d.row.format === 'EPUB', d.row);
 
 /* ---- the page */
 let r = await get('/isbn/9786267792230');

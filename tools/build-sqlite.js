@@ -33,6 +33,7 @@ const crypto = require('crypto');
 
 const { indexTokens } = require('./lib/tokenize');
 const { encodeDoc } = require('./lib/doc-codec');
+const BookFormat = require('./lib/format');
 const zlib = require('zlib');
 const { SQL_FACET, FACET_LIMIT, FACET_FULL_LIST } = require('../site/schema.js');
 
@@ -182,6 +183,12 @@ function thinDoc(rec) {
 }
 
 const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+
+/* id -> { isbn, format }, and ISBN -> the formats of its records. Kept beside
+ * the database rather than in it: only the precomputed pages need them, since
+ * search reads them from the details (workers/search/book.js). */
+const formats = new Map();
+const formatsOfIsbn = new Map();
 
 main();
 
@@ -354,7 +361,25 @@ function schema() {
   ].join('\n');
 }
 
+function noteFormat(rec, ds) {
+  const isbn = rec.isbn || '';
+  const format = BookFormat.of({ title: rec.title, isbn, dataset: rec.dataset || ds.id }, rec);
+  formats.set(rec.id, { isbn, format });
+  if (!isbn) return;
+  if (!formatsOfIsbn.has(isbn)) formatsOfIsbn.set(isbn, []);
+  formatsOfIsbn.get(isbn).push(format);
+}
+
+/** Rows for a precomputed page, with the `format` the Worker would add. */
+function withFormats(rows) {
+  return rows.map((row) => {
+    const own = formats.get(row.id);
+    return { ...row, format: BookFormat.settle(own.format, formatsOfIsbn.get(own.isbn) || []) };
+  });
+}
+
 function insertBook(rowid, rec, ds) {
+  noteFormat(rec, ds);
   const authors = (rec.authors || []).map((a) => a.display || a.name).join(', ');
   const series = rec.series ? rec.series.title : '';
   const price = rec.price && typeof rec.price.amount === 'number' ? rec.price.amount : null;
@@ -678,7 +703,7 @@ function writeFirstPage() {
   const scopes = {};
   for (const scope of [''].concat(languages)) {
     const where = scope ? ' AND b.language = ' + quote(scope) : '';
-    const rows = json(spreadSql(COLUMNS, where));
+    const rows = withFormats(json(spreadSql(COLUMNS, where)));
     // Each facet is counted against the *other* active filters, so its options
     // stay meaningful — the browser's own rule. Inside a single language that
     // means every facet is counted within it, except `language` itself, which
@@ -768,9 +793,9 @@ function writeScopePages(columns, order) {
     if (!expr) continue;
 
     const where = ' WHERE ' + expr + ' = ' + quote(value);
-    const rows = json(
+    const rows = withFormats(json(
       'SELECT ' + columns + ' FROM books b' + where + ' ORDER BY ' + order + ' LIMIT ' + FIRST_PAGE_ROWS
-    );
+    ));
     if (!rows.length) continue;
 
     const total = json('SELECT COUNT(*) AS n FROM books b' + where)[0].n;
