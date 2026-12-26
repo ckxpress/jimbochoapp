@@ -2015,6 +2015,7 @@
       cover: r.cover || '',
       path: r.path,
       vol: r.vol,
+      format: r.format || '',
     };
     if (typeof r.price === 'number') {
       row.price = r.price;
@@ -2119,6 +2120,7 @@
     rec.classification = r.classification;
     rec.language = r.language;
     rec.ref = r.ref;
+    rec.format = r.format || '';
     rec.cover = r.cover ? { url: r.cover } : null;
 
     if (!rec.authors) {
@@ -2621,9 +2623,19 @@
 
     body.appendChild(metaLine(row, terms));
 
+    // A line of its own, so that long names above can never push it out: it
+    // may be all that tells two cards apart.
+    if (row.format && state.view !== 'list') {
+      var format = document.createElement('p');
+      format.className = 'card-format';
+      format.textContent = row.format;
+      body.appendChild(format);
+    }
+
     if (state.view === 'list') {
       var tags = document.createElement('div');
       tags.className = 'tagrow';
+      if (row.format) tags.appendChild(tag(row.format));
       if (row.classification) {
         tags.appendChild(
           tagLink(
@@ -3624,6 +3636,7 @@
         ? metaLinkHtml(book.publisher, publisherHref(book.publisher), '瀏覽出版者：' + book.publisher)
         : '',
     ].filter(Boolean);
+    if (book.format) by.push(escapeHtml(book.format));
     if (by.length) out.push('<p class="byline">' + by.join('<br>') + '</p>');
     out.push('<div class="shelf-share book-share" role="group" aria-label="分享這本書"></div>');
 
@@ -3711,6 +3724,7 @@
     /* --- identifiers --- */
     out.push('<h2 class="section-title">識別號及形態</h2>');
     out.push('<table class="meta-table"><tbody>');
+    row2(out, '格式', book.format);
     if (book.isbns && book.isbns.length) {
       var isbnHtml = book.isbns
         .map(function (entry) {

@@ -799,6 +799,12 @@ a {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* 紙本, EPUB, PDF: directly under the publisher. */
+.card-format {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin: 0;
+}
 /* "另有 N 筆相同書目" — the card standing for more than one record.
    Deliberately quieter than the tags beside it: it is a note about the
    catalogue, not a fact about the book, and a reader who does not care why

@@ -90,6 +90,7 @@ function bookItem(row) {
     '</div><div class="card-body"><h3 class="card-title"><a class="card-link" href="' + esc(BookUrl.href(row)) + '">' +
     esc(title) + '</a></h3>' +
     (meta ? '<p class="card-meta">' + esc(meta) + '</p>' : '') +
+    (row.format ? '<p class="card-format">' + esc(row.format) + '</p>' : '') +
     '</div></article>';
 }
 

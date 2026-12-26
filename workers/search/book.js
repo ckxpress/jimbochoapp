@@ -4,6 +4,8 @@
  */
 import BookUrl from '../../site/book-url.js';
 import Outside from '../../tools/d1/outside.js';
+import BookFormat from '../../tools/lib/format.js';
+import docCodec from '../../tools/lib/doc-codec.js';
 import { normalize as N } from './record.js';
 
 export const COLUMNS =
@@ -72,7 +74,38 @@ async function sharing(env, isbns) {
   return out;
 }
 
-/** Adds `path` to each row: its key, which BookUrl.at() makes an address. */
+/** The details as sync.js stores them, deflated and read as hex. */
+async function inflate(hex) {
+  const bytes = Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return docCodec.decodeDoc(JSON.parse(await new Response(stream).text()));
+}
+
+/**
+ * id -> what each of `rows` is a copy of (tools/lib/format.js), '' where its
+ * record does not say. `shared` is every record of their ISBNs, by ISBN. Read
+ * from the details, so it needs no column that a sync would have to fill.
+ */
+async function formatsOf(env, rows, shared) {
+  const known = new Map([...[...shared.values()].flat(), ...rows].map((r) => [r.id, r]));
+  // Neither of these has a row in docs.
+  const ids = [...known.keys()].filter((id) => !/^(community|open-library):/.test(id));
+  let docs = [];
+  try {
+    docs = await inChunks(env, ids, (holes) =>
+      'SELECT b.id, hex(d.doc) AS doc FROM books b JOIN docs d ON d.rowid = b.rowid WHERE b.id IN (' + holes + ')');
+  } catch (err) {
+    if (!missingTable(err)) throw err;
+  }
+  const own = new Map(await Promise.all(docs.filter((d) => d.doc && known.has(d.id)).map(async (d) =>
+    [d.id, BookFormat.of(known.get(d.id), await inflate(d.doc).catch(() => null))])));
+  return new Map(rows.map((row) => {
+    const others = (shared.get(row.isbn) || []).filter((r) => r.id !== row.id).map((r) => own.get(r.id));
+    return [row.id, BookFormat.settle(own.get(row.id) || '', others)];
+  }));
+}
+
+/** Adds to each row its `format`, and `path`: its key, which BookUrl.at() makes an address. */
 export async function withPaths(env, rows) {
   const shared = await sharing(env, rows.map(BookUrl.isbnOf).filter(Boolean));
   const own = new Map(); // id -> the record that represents its book
@@ -81,9 +114,13 @@ export async function withPaths(env, rows) {
     if (!same) own.set(row.id, row.id);
     else if (!same.first) own.set(row.id, same.records[0].id);
   }
-  const numbers = own.size ? await numbersOf(env, [...new Set(own.values())]) : new Map();
+  const [numbers, formats] = await Promise.all([
+    own.size ? numbersOf(env, [...new Set(own.values())]) : new Map(),
+    formatsOf(env, rows, shared),
+  ]);
   return rows.map((row) => ({
     ...row,
+    format: formats.get(row.id),
     path: own.has(row.id) ? numbered(own.get(row.id), numbers) : row.isbn,
   }));
 }
@@ -138,11 +175,14 @@ export async function findBook(env, key) {
   const mine = books[at];
   // One address per book: the other volumes of a set, each once.
   const others = books.filter((b, i) => i !== at).map((b) => b[0]);
-  const numbers = await numbersOf(env, books.map((b) => b[0].id));
+  const [numbers, formats] = await Promise.all([
+    numbersOf(env, books.map((b) => b[0].id)),
+    formatsOf(env, [mine[0]], new Map(BookUrl.isbnOf(mine[0]) ? [[mine[0].isbn, rows]] : [])),
+  ]);
   const pathOf = (i) => (i === 0 && BookUrl.isbnOf(rows[0])) || numbered(books[i][0].id, numbers);
 
   return {
-    row: BookUrl.combine(mine),
+    row: { ...BookUrl.combine(mine), format: formats.get(mine[0].id) },
     ...(await details(env, mine[0])),
     path: pathOf(at),
     same: mine,
