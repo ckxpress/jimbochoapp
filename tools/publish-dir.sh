@@ -71,7 +71,16 @@ if [ "$code" = 301 ]; then
 else
   echo "! /publisher/ pages answer '$code', not 301: publishing files for the largest publishers only" >&2
 fi
-export BOOK_PAGES PUBLISHER_PAGES
+# Authors likewise (docs/author-pages.md). The Worker sends /author/ itself to
+# the list; there is no such file.
+AUTHOR_PAGES=0
+code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://justbooks.store/author/" || true)
+if [ "$code" = 301 ]; then
+  AUTHOR_PAGES=1
+else
+  echo "! /author/ answers '$code', not 301: not linking to authors' pages" >&2
+fi
+export BOOK_PAGES PUBLISHER_PAGES AUTHOR_PAGES
 node tools/build-pages.js "$DEST"
 
 # If the copy produced nothing the next line fails with "Directory nonexistent",

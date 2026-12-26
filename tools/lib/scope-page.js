@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * The page of one publisher, category, year or language: its first books and
- * the way to the rest. tools/build-pages.js writes the last three as files;
- * publishers, of which there are tens of thousands, are drawn by the Worker
- * when someone opens one (workers/search/page.js).
+ * The page of one publisher, author, category, year or language: its first
+ * books and the way to the rest. tools/build-pages.js writes the last three as
+ * files; publishers and authors, of which there are far more, are drawn by the
+ * Worker when someone opens one (workers/search/page.js).
  *
  * Bundled into the Worker, so nothing here may use Node.
  */
@@ -22,6 +22,7 @@ const ORIGIN = 'https://justbooks.store';
  * with the ones that matter for the same crawl budget. */
 const FACETS = {
   publisher: { dir: SCOPE_DIR.publisher, label: '出版者', en: 'publisher' },
+  author: { dir: SCOPE_DIR.author, label: '作者', en: 'author' },
   classification: { dir: SCOPE_DIR.classification, label: '類別', en: 'category' },
   year: { dir: SCOPE_DIR.year, label: '出版年份', en: 'year' },
   language: { dir: SCOPE_DIR.language, label: '語言', en: 'language' },
@@ -160,21 +161,27 @@ function appPage(shell, { title, name, desc, url, head }, parts) {
 /* JSON inside a script element: "<" could close it early. */
 const inScript = (json) => json.replace(/</g, '\\u003c');
 
+/* An author's books are on numbered pages, `scope.page` of `scope.pages`. The
+ * rest are a filter in the app, which has none for authors. */
 function page(shell, scope, name, siblings) {
-  const url = ORIGIN + href(scope.dir);
-  const all = esc(appLink(scope.facet, scope.names || scope.value));
+  const numbered = scope.pages > 1;
+  const at = (n) => href(scope.dir) + (n > 1 ? '?page=' + n : '');
+  const url = ORIGIN + at(scope.page || 1);
+  const all = esc(scope.facet === 'author' ? '/#/?q=' + encodeURIComponent(name) : appLink(scope.facet, scope.names || scope.value));
   const shown = Math.min(scope.rows.length, scope.total);
+  const turn = (n, text) => (n >= 1 && n <= scope.pages ? '<a class="btn" href="' + esc(at(n)) + '">' + text + '</a>' : '');
+  const which = numbered ? '，第 ' + scope.page + ' 頁，共 ' + scope.pages + ' 頁' : shown < scope.total ? '，以下為首 ' + shown + ' 筆' : '';
+  const more = numbered
+    ? [turn(scope.page - 1, '上一頁'), turn(scope.page + 1, '下一頁')].filter(Boolean).join(' ')
+    : shown < scope.total ? '<a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a>' : '';
 
   const body = '<div id="scope-view">\n' +
     '<div class="browse-head"><a class="btn to-filters" href="' + all + '">篩選</a>' +
     '<a class="btn on" href="/browse/">瀏覽</a>' +
-    '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' +
-      (shown < scope.total ? '，以下為首 ' + shown + ' 筆' : '') + '</p></div>\n' +
+    '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
     '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>\n' +
     '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
-    (shown < scope.total
-      ? '<p class="scope-more"><a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a></p>\n'
-      : '') +
+    (more ? '<p class="scope-more">' + more + '</p>\n' : '') +
     (siblings.length
       ? '<nav class="scope-near"><h2>其他' + esc(scope.spec.label) + '</h2>\n' +
         siblings.map((s) => '<a href="' + esc(href(s.dir)) + '">' + esc(s.name) + '</a>').join('\n') +
@@ -183,7 +190,7 @@ function page(shell, scope, name, siblings) {
     '<script type="application/json" id="scope-rows">' + inScript(JSON.stringify(scope.rows)) + '</script>\n</div>';
 
   return appPage(shell, {
-    title: name + ' — 義守書店 justbooks.store',
+    title: name + (scope.page > 1 ? '（第 ' + scope.page + ' 頁）' : '') + ' — 義守書店 justbooks.store',
     name,
     desc: describe(scope, name),
     url,

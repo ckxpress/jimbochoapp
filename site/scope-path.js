@@ -13,6 +13,7 @@
 
 var SCOPE_DIR = {
   publisher: 'publisher',
+  author: 'author',
   classification: 'category',
   year: 'year',
   language: 'language',
